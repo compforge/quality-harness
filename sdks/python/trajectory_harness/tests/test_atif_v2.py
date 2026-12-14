@@ -9,6 +9,7 @@ from spec_case import case, link
 from trajectory_harness import TrajectoryDataset
 from trajectory_harness.build import DatasetBuildResult, DatasetBuildSummary
 from trajectory_harness.observation import ATIFJsonLoader, atif_lines, session_views
+from trajectory_harness.report.viewer import render_viewer
 from trajectory_harness.runio import load_dataset_artifact, write_dataset_artifact
 
 
@@ -255,3 +256,36 @@ def test_action_duration_and_retries_are_independent_of_inference_time():
     assert ToolUsageMeasurer().measure(path).measurements["tool_duration_ms"] == 25
     stats = RetryUsageMeasurer().measure(path).measurements
     assert stats["failed_tool_call_count"] == stats["recovered_retry_count"] == 1
+
+
+@case(
+    "atif_viewer", "Offline reports scope IDs by file and keep recorded content inert"
+)
+@link("repo://docs/trajectory.md")
+def test_viewer_directory(tmp_path: Path):
+    text = "</script><script>window.unsafe = true</script>"
+    recording = document(
+        META,
+        SESSION,
+        trajectory(final_metrics={"total_duration_ms": 0}),
+        step(1, metrics={"input_tokens": 0}, content=[{"type": "text", "text": text}]),
+    )
+    (tmp_path / "day").mkdir()
+    for name in ("a.jsonl", "day/a.jsonl"):
+        (tmp_path / name).write_text(recording)
+    bad = tmp_path / "bad.jsonl"
+    bad.write_text("not an ATIF recording")
+    html = render_viewer(tmp_path)
+    assert text not in html
+    payload = json.loads(html.split('id="recordings">', 1)[1].split("</script>", 1)[0])
+    assert payload["skipped"] == ["bad.jsonl"]
+    assert [(row["file"], row["trajectory_id"]) for row in payload["rows"]] == [
+        ("a.jsonl", "root"),
+        ("day/a.jsonl", "root"),
+    ]
+    row = payload["rows"][0]
+    assert row["steps"][0]["content"][0]["text"] == text
+    assert row["summary"]["duration"] == row["summary"]["input"] == 0
+    assert row["summary"]["output"] is None
+    with pytest.raises(ValueError):
+        render_viewer(bad)

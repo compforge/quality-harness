@@ -1,11 +1,11 @@
 [project]
 name = "quality-harness"
-version = "0.16.13"
+version = "0.16.14"
 description = "Quality testing and evidence analysis SDKs for software and agents"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = [
-    "harness-common>=0.10.1,<0.11",
+    "harness-common>=0.10.4,<0.11",
     "harness-toolbox[http,llm]>=0.11.3,<0.12",
     "agent-ledger @ git+https://github.com/compforge/agent-ledger@34cb6d2b20019145763238c746cbe76505295e77#subdirectory=python",
     "httpx>=0.27,<1.0",
@@ -28,6 +28,7 @@ trace-corpus = [
 kube = ["harness-toolbox[kube]>=0.11.3,<0.12"]
 
 [project.scripts]
+trajectory-viewer = "trajectory_harness.report.viewer:main"
 e2e = "e2e_harness.cli:main"
 casegen = "e2e_harness.casegen:main"
 trace = "trace_harness.cli:main"

@@ -21,7 +21,7 @@ def test_distribution_embeds_report_kit_and_renders_outside_checkout(tmp_path):
     with ZipFile(wheel) as archive:
         names = archive.namelist()
         assert len(names) == len(set(names))
-        for folder in ("graph", "vendor"):
+        for folder in ("graph", "vendor", "trajectory"):
             for path in (source / folder).iterdir():
                 relative = path.relative_to(source).as_posix()
                 assert (

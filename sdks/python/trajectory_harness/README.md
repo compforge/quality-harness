@@ -28,6 +28,24 @@ business work across loops and operations → JobView. SessionView may also come
 recordings; it does not replace ATIF storage. Scores remain separate, with trajectory/step evidence.
 See [facts and views](../../../docs/trajectory.md#事实来源与视图投影) for identities and boundaries.
 
+## Browse recorded trajectories
+
+```sh
+trajectory-viewer ./trajectories/ -o review.html
+```
+
+Open the generated HTML locally. The command accepts one consolidated ATIF v2 file or scans a
+directory recursively for `*.jsonl`. Each file is one document and may contain several paths.
+Unreadable files appear in the skipped list. The command fails if no paths are readable.
+The output embeds the recorded steps, including any captured prompts and tool results.
+
+Filter by file or search by ID, agent, model or status. Select a path to inspect a step or
+action. Path duration uses the reported total, execution duration or start/end interval.
+Token columns prefer path totals (which may include copied steps) and fall back to available
+native model measurements. Tool counts include observed native executions. Missing values show
+as a dash. Projects own Job grouping and can link directly into the report with a URL-encoded
+fragment such as `#file=day.jsonl&trajectory=run-1&step=2&action=call-1`. Step and action are optional.
+
 ## Five stages
 
 The package root owns datasets, runs, persistence and orchestration. Use stage packages for

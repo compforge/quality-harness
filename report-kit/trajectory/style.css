@@ -1,0 +1,111 @@
+.rk-trajectory {
+  --ink: #192f33;
+  --muted: #53686d;
+  --edge: #dbe3e2;
+  --accent: #00675a;
+  --picked: #e2f4ef;
+  margin: 0 auto;
+  max-width: 1640px;
+  padding: clamp(14px, 2.4vw, 36px);
+  color: var(--ink);
+  font: 14px/1.55 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.rk-trajectory a { color: var(--accent); text-underline-offset: 3px; }
+.rk-trajectory .rk-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+.rk-trajectory strong { font-size: 21px; letter-spacing: -.5px; margin-right: auto; }
+.rk-trajectory :is(input, select) {
+  max-width: 100%;
+  border: 1px solid #b3c4c1;
+  background: white;
+  font: inherit;
+  color: inherit;
+  border-radius: 7px;
+  padding: 8px;
+}
+.rk-trajectory input { width: 270px; }
+.rk-trajectory small, .rk-trajectory .rk-note {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+.rk-trajectory .rk-status {
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #edf2f3;
+  font-size: 13px;
+}
+.rk-trajectory .rk-scroll, .rk-trajectory .rk-layout {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  overflow: auto;
+}
+.rk-trajectory .rk-scroll { max-height: 74vh; }
+.rk-trajectory table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.rk-trajectory :is(th, td) { padding: 12px; text-align: right; white-space: nowrap; }
+.rk-trajectory th {
+  position: sticky;
+  top: 0;
+  background: #eff4f2;
+  font-size: 13px;
+  font-weight: 600;
+}
+.rk-trajectory :is(th, td):nth-child(-n+4) { text-align: left; }
+.rk-trajectory td { border-top: 1px solid var(--edge); }
+.rk-trajectory td:first-child { min-width: 180px; max-width: 340px; white-space: normal; }
+.rk-trajectory tbody tr:hover { background: #f5f9f8; }
+.rk-trajectory .rk-layout {
+  display: grid;
+  grid-template-columns: 22% 36% 42%;
+  background: var(--edge);
+}
+.rk-trajectory .rk-layout > * {
+  min-width: 0;
+  min-height: 55vh;
+  max-height: 76vh;
+  overflow: auto;
+  padding: 18px;
+  background: white;
+}
+.rk-trajectory .rk-layout aside { background: #f6f9f8; }
+.rk-trajectory aside a { display: block; margin: 8px 0; }
+.rk-trajectory .rk-layout .rk-steps { padding: 0; border-inline: 1px solid var(--edge); }
+.rk-trajectory .rk-steps a {
+  display: block;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--edge);
+  font-weight: 600;
+  text-decoration: none;
+}
+.rk-trajectory .rk-steps a:hover { background: #f4f8f7; }
+.rk-trajectory .rk-steps .rk-action { padding-left: 36px; }
+.rk-trajectory .rk-steps [aria-current] { background: var(--picked); box-shadow: inset 3px 0 var(--accent); }
+.rk-trajectory .rk-steps small { font-weight: 400; }
+.rk-trajectory .rk-layout p { color: var(--ink); font-weight: 400; margin: 4px 0; }
+.rk-trajectory h2 { margin: 0; font-size: 18px; }
+.rk-trajectory h3 { margin: 16px 0 6px; font-size: 13px; color: var(--muted); }
+.rk-trajectory h3:first-child { margin-top: 0; }
+.rk-trajectory details { margin: 14px 0; }
+.rk-trajectory summary { color: var(--accent); cursor: pointer; }
+.rk-trajectory pre {
+  margin: 6px 0;
+  padding: 12px;
+  border-radius: 7px;
+  background: #f1f5f4;
+  font: 13px/1.6 ui-monospace, monospace;
+  white-space: pre-wrap;
+}
+@media (max-width: 760px) {
+  .rk-trajectory .rk-layout { display: block; }
+  .rk-trajectory .rk-layout > * { min-height: 0; max-height: 45vh; border-bottom: 1px solid var(--edge); }
+  .rk-trajectory .rk-layout .rk-steps { max-height: 30vh; }
+  .rk-trajectory .rk-toolbar strong { width: 100%; }
+}
+
