@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 
 from trajectory_harness.model import AnalysisCategory
 

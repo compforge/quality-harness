@@ -5,6 +5,8 @@ from dataclasses import dataclass
 import pytest
 
 from trajectory_harness import (
+    ATIFJsonLoader,
+    atif_lines,
     DetectionResult,
     DetectorSpec,
     VerificationResult,
@@ -23,8 +25,6 @@ from trajectory_harness.model import (
     make_atif_step as Step,
     make_atif_trajectory as Trajectory,
     step_failure,
-    trajectory_from_dict,
-    trajectory_to_dict,
 )
 
 
@@ -187,7 +187,7 @@ def test_failure_and_execution_round_trip_with_trajectory():
         execution=ExecutionResult(outcome="failed", duration_ms=2, failure=failure),
     )
 
-    restored = trajectory_from_dict(trajectory_to_dict(original))
+    restored = ATIFJsonLoader().loads("".join(atif_lines([original])))[0]
 
     assert restored == original
     restored_failure = step_failure(restored.steps[0])

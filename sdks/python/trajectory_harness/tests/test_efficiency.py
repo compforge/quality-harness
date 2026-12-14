@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from trajectory_harness import (
+    ATIFJsonLoader,
+    atif_lines,
     ContextUsageMeasurer,
     Failure,
     Metric,
@@ -18,8 +20,6 @@ from trajectory_harness import (
 from trajectory_harness.model import (
     make_atif_step as Step,
     make_atif_trajectory as Trajectory,
-    trajectory_from_dict,
-    trajectory_to_dict,
 )
 
 
@@ -90,7 +90,7 @@ def test_generation_provenance_roundtrips_and_is_reported():
         },
     )
 
-    assert trajectory_from_dict(trajectory_to_dict(trajectory)) == trajectory
+    assert ATIFJsonLoader().loads("".join(atif_lines([trajectory])))[0] == trajectory
 
     html = render_report_html(
         [

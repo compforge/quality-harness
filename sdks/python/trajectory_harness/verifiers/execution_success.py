@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 
 from trajectory_harness.model import trajectory_execution
 from trajectory_harness.measure import Measurements

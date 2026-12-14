@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 
-from trajectory_harness._tool_calls import has_tool_execution
+from trajectory_harness._tool_calls import executions
 from trajectory_harness.model import (
-    step_failure,
     step_id,
-    step_status,
 )
 from trajectory_harness.measure import Measurements
 from trajectory_harness.verify import VerificationResult, VerifierSpec
@@ -35,7 +33,7 @@ class ToolSuccessVerifier:
         reference: Trajectory | None = None,
     ) -> VerificationResult:
         del measurements, reference
-        calls = [step for step in trajectory.steps if has_tool_execution(step)]
+        calls = list(executions(trajectory.steps))
         if not calls:
             return VerificationResult(
                 verifier_id=self.spec.verifier_id,
@@ -43,9 +41,7 @@ class ToolSuccessVerifier:
                 explanation="Trajectory contains no executed tool calls.",
             )
 
-        failed = [
-            step for step in calls if step_failure(step) or step_status(step) == "error"
-        ]
+        failed = [call.step for call in calls if call.failed]
         success_rate = round((len(calls) - len(failed)) / len(calls), 3)
         return VerificationResult(
             verifier_id=self.spec.verifier_id,

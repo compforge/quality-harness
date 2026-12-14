@@ -138,11 +138,8 @@ def test_zero_missing_error_and_not_applicable_remain_distinct():
     assert sessions["na"]["status"] == "not_applicable"
 
 
-def test_unassigned_session_and_embedded_children_do_not_inflate_measurements():
-    child = trajectory("child", "child-session", count=100)
-    parent = trajectory("parent", "parent-session").model_copy(
-        update={"subagent_trajectories": [child]}
-    )
+def test_unassigned_session_is_not_merged_into_an_explicit_session():
+    parent = trajectory("parent", "parent-session")
     current = artifact(parent, trajectory("unknown", None, count=1))
     views = measurement_views(current.run)
     assert views.unassigned_trajectories == ("unknown",)
@@ -219,9 +216,9 @@ def test_duration_coverage_preserves_missing_and_recorded_zero(
         Step(step_id=i, operation=operation, name="read", duration_ms=value)
         for i, value in enumerate((5, 0, 9))
     ]
-    extra = deepcopy(calls[2].extra)
-    extra["quality_harness"].pop("duration_ms")
-    calls[2] = calls[2].model_copy(update={"extra": extra})
+    extra = deepcopy(calls[2].extensions)
+    extra["org.compforge.quality-harness"].pop("duration_ms")
+    calls[2] = calls[2].model_copy(update={"extensions": extra})
     result = measurer.measure(Trajectory(trajectory_id="duration", steps=tuple(calls)))
     assert result.measurements[key] == 5
     assert result.measurements["duration_reported_call_count"] == 2

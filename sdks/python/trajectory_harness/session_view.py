@@ -1,10 +1,10 @@
-"""Project ATIF evidence into Agent Ledger View without reconstructing model prompts."""
+"""Project consolidated ATIF v2 evidence without reconstructing missing calls."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Sequence
 from urllib.parse import quote
+
 from agent_ledger.common import (
     CallError,
     CallRequest,
@@ -22,9 +22,10 @@ from agent_ledger.observation import (
     ToolCall,
 )
 from spec_case import link, spec
-from atif import Trajectory
+
+from trajectory_harness.atif import LEDGER_EXTENSION, Step, Trajectory
+from trajectory_harness.measurers._tokens import MODEL_OPERATIONS
 from trajectory_harness.model import (
-    require_atif_version,
     step_failure,
     step_input_messages,
     step_name,
@@ -35,40 +36,89 @@ from trajectory_harness.model import (
 )
 
 
+def _request(step: Step) -> CallRequest | None:
+    recorded = (step.extensions or {}).get(LEDGER_EXTENSION, {}).get("request")
+    if recorded is not None:
+        return CallRequest.model_validate(recorded)
+    messages = step_input_messages(step)
+    return CallRequest(input={"messages": list(messages)}) if messages else None
+
+
+def _response(path: Trajectory, step: Step) -> CallResponse | None:
+    node = (step.extensions or {}).get(LEDGER_EXTENSION, {})
+    if node.get("kind") == "model_call":
+        return (
+            CallResponse.model_validate(node["response"])
+            if "response" in node
+            else None
+        )
+    model = step.model or path.trajectory.agent.model
+    metrics = step.metrics
+    usage = (
+        Usage(
+            input_tokens=metrics.input_tokens,
+            output_tokens=metrics.output_tokens,
+            cache_read_input_tokens=metrics.cache_read_tokens,
+            cache_write_input_tokens=metrics.cache_write_tokens,
+        )
+        if metrics
+        else None
+    )
+    failure = step_failure(step)
+    return CallResponse(
+        output={
+            "content": [
+                p.model_dump(mode="json", exclude_none=True) for p in step.content or ()
+            ]
+        },
+        model=Model(id=model.name) if model and model.name else None,
+        usage=usage,
+        error=CallError(
+            type=failure.error_type or failure.kind, message=failure.message
+        )
+        if failure
+        else None,
+    )
+
+
 @spec(
-    "Project recorded requests and executed tools; never reconstruct missing calls or turns"
+    "Project explicit session IDs and preserve action ownership without guessing model inputs"
 )
 @link("repo://docs/session.md")
 def session_views(trajectories: Sequence[Trajectory]) -> tuple[SessionView, ...]:
-    """Group declared or inherited ATIF Sessions; retain source Step evidence."""
-    grouped = {}
-    for context in _trajectory_contexts(trajectories):
-        trajectory = context.trajectory
-        if not context.session_id:
+    grouped: dict[str, SessionView] = {}
+    for path in trajectories:
+        if not path.session_id:
             continue
-        ref = SessionRef(source="atif", id=context.session_id)
-        key = (ref.source, ref.id)
-        view = grouped.setdefault(key, SessionView(session=ref, nodes=[]))
-        issues = view.issues
-        identity = context.identity
+        ref = SessionRef(source="atif", id=path.session_id)
+        view = grouped.setdefault(ref.id, SessionView(session=ref, nodes=[]))
+        identity = quote(path.trajectory_id, safe="")
         run_id = f"atif:{identity}"
-        nodes = []
-        for step in trajectory.steps:
+        execution = trajectory_execution(path)
+        view.attributes.setdefault("atif_trajectories", {})[identity] = {
+            **path.trajectory.model_dump(mode="json", exclude_none=True),
+            "trajectory_id": path.trajectory_id,
+            "source": trajectory_source(path),
+            "execution": execution.to_dict() if execution else None,
+        }
+        for step in path.steps:
             native = step.model_dump(mode="json", exclude_none=True)
             base = dict(
                 id=f"{run_id}:step:{step.step_id}",
                 name=step_name(step),
+                run_id=path.trajectory_id,
                 evidence=[
-                    SourceRef(
-                        source="atif-step", id=str(step.step_id), uri=f"atif:{identity}"
-                    )
+                    SourceRef(source="atif-step", id=str(step.step_id), uri=run_id)
                 ],
                 attributes={"atif": native},
             )
-            status = step_status(step)
+            status = (step.extensions or {}).get(LEDGER_EXTENSION, {}).get(
+                "status"
+            ) or step_status(step)
             status = {
                 "ok": "completed",
                 "success": "completed",
+                "tools": "completed",
                 "error": "failed",
                 "failure": "failed",
                 "canceled": "cancelled",
@@ -82,201 +132,66 @@ def session_views(trajectories: Sequence[Trajectory]) -> tuple[SessionView, ...]
                 "outcome_unknown",
             }:
                 base["status"] = status
+            owner = None
             if step.source == "user":
-                nodes.append(
-                    Input(
-                        **base,
-                        content=native.get("message"),
-                    )
-                )
-                continue
-            if step.source != "agent":
-                nodes.append(
-                    Operation(
-                        **base, operation="system_context", data=native.get("message")
-                    )
-                )
-                continue
-            model_id = step.model_name
-            metrics = native.get("metrics") or {}
-            usage = {
-                target: metrics[source]
-                for source, target in (
-                    ("prompt_tokens", "input_tokens"),
-                    ("completion_tokens", "output_tokens"),
-                    ("cached_tokens", "cache_read_input_tokens"),
-                )
-                if metrics.get(source) is not None
-            }
-            failure = step_failure(step)
-            response = CallResponse(
-                output={
-                    "message": native.get("message"),
-                    "tool_calls": native.get("tool_calls", []),
-                },
-                model=Model(id=model_id) if model_id else None,
-                usage=Usage(**usage) if usage else None,
-                error=CallError(
-                    type=failure.error_type or failure.kind, message=failure.message
-                )
-                if failure
-                else None,
-            )
-            model_call_id = None
-            # ATIF may aggregate multiple calls. Do not manufacture one physical call per aggregate.
-            if step.llm_call_count == 1:
-                actual_input = step_input_messages(step)
-                request = (
-                    CallRequest(input={"messages": list(actual_input)})
-                    if actual_input
-                    else None
-                )
+                view.nodes.append(Input(**base, content=native.get("content")))
+            elif step.source == "agent" and step_operation(step) in MODEL_OPERATIONS:
+                request = _request(step)
                 if request is None:
-                    issues.append(f"{base['id']}: exact model request unavailable")
-                nodes.append(ModelCall(**base, request=request, response=response))
-                model_call_id = base["id"]
+                    view.issues.append(f"{base['id']}: exact model request unavailable")
+                view.nodes.append(
+                    ModelCall(**base, request=request, response=_response(path, step))
+                )
+                owner = base["id"]
             else:
-                nodes.append(
+                view.nodes.append(
                     Operation(**base, operation=step_operation(step), data=native)
                 )
-                if step.llm_call_count and step.llm_call_count > 1:
-                    issues.append(
-                        f"{base['id']}: ATIF aggregates {step.llm_call_count} model calls"
-                    )
-            results = list(step.observation.results) if step.observation else []
-            calls = list(step.tool_calls or [])
-            matched: dict[int, list[int]] = {}
-            used: set[int] = set()
-            for result_index, result in enumerate(results):
-                candidates = [
-                    i
-                    for i, call in enumerate(calls)
-                    if call.tool_call_id and call.tool_call_id == result.source_call_id
-                ]
-                if len(candidates) == 1:
-                    matched.setdefault(candidates[0], []).append(result_index)
-                    used.add(result_index)
-            # A single call/result in one source step is unambiguous unless explicit IDs conflict.
-            singleton = (
-                len(calls) == len(results) == 1
-                and not used
-                and (not calls[0].tool_call_id or not results[0].source_call_id)
-            )
-            if singleton:
-                matched[0] = [0]
-                used.add(0)
-            for index, call in enumerate(calls):
-                observed = [
-                    results[i].model_dump(mode="json", exclude_none=True)
-                    for i in matched.get(index, [])
-                ]
+            for action in step.actions or ():
+                if action.type not in (None, "tool"):
+                    continue
+                payload = action.model_dump(mode="json", exclude_none=True)
                 facts = dict(
-                    id=f"{base['id']}:tool:{index}",
-                    name=call.function_name,
+                    id=f"{base['id']}:tool:{quote(action.action_id, safe='')}",
+                    name=action.name,
                     evidence=base["evidence"],
-                    attributes={
-                        "atif_tool_call": call.model_dump(
-                            mode="json", exclude_none=True
-                        )
-                    },
+                    attributes={"atif_action": payload},
+                    run_id=path.trajectory_id,
                 )
-                if not observed:
-                    nodes.append(
-                        Operation(
+                ledger = (action.extensions or {}).get(LEDGER_EXTENSION)
+                if ledger is not None and ledger.get("kind") == "tool_call":
+                    recorded = ToolCall.model_validate(ledger)
+                    view.nodes.append(
+                        recorded.model_copy(update={**facts, "model_call_id": owner})
+                    )
+                elif not action.observed and step_operation(step) != "execute_tool":
+                    view.nodes.append(
+                        Operation(**facts, operation="tool_proposal", data=payload)
+                    )
+                    view.issues.append(f"{facts['id']}: tool execution not observed")
+                else:
+                    error = action.error or {}
+                    view.nodes.append(
+                        ToolCall(
                             **facts,
-                            operation="tool_proposal",
-                            data=call.model_dump(mode="json", exclude_none=True),
+                            tool_call_id=action.action_id,
+                            model_call_id=owner,
+                            status="failed" if action.failed else "completed",
+                            request=CallRequest(
+                                tool_name=action.name, input=action.arguments
+                            ),
+                            response=CallResponse(
+                                output=payload.get("output"),
+                                error=CallError(
+                                    type=error.get("code") or "tool",
+                                    message=error.get("message") or "",
+                                )
+                                if action.failed
+                                else None,
+                            ),
                         )
                     )
-                    issues.append(
-                        f"{facts['id']}: tool result association unavailable"
-                        if results
-                        else f"{facts['id']}: tool execution not observed"
-                    )
-                    continue
-                if singleton:
-                    facts["attributes"]["association"] = "single-call-step"
-                nodes.append(
-                    ToolCall(
-                        **facts,
-                        tool_call_id=call.tool_call_id or None,
-                        model_call_id=model_call_id,
-                        request=CallRequest(
-                            tool_name=call.function_name, input=call.arguments
-                        ),
-                        response=CallResponse(output=observed),
-                    )
-                )
-            # Unmatched results are evidence of an outcome, even when request ownership is unknown.
-            for index, result in enumerate(results):
-                if index in used:
-                    continue
-                nodes.append(
-                    ToolCall(
-                        id=f"{base['id']}:result:{index}",
-                        evidence=base["evidence"],
-                        tool_call_id=result.source_call_id or None,
-                        model_call_id=model_call_id,
-                        response=CallResponse(
-                            output=[result.model_dump(mode="json", exclude_none=True)]
-                        ),
-                    )
-                )
-                issues.append(
-                    f"{base['id']}:result:{index}: tool request association unavailable"
-                )
-        execution = trajectory_execution(trajectory)
-        view.nodes.extend(nodes)
-        view.attributes.setdefault("atif_trajectories", {})[identity] = {
-            **trajectory.model_dump(
-                mode="json",
-                exclude_none=True,
-                exclude={"steps", "subagent_trajectories"},
-            ),
-            "parent_trajectory": context.parent_identity,
-            "source": context.source,
-            "subagent_trajectories": [
-                child.trajectory_id for child in trajectory.subagent_trajectories or ()
-            ],
-            "extra": trajectory.extra or {},
-            "execution": execution.to_dict() if execution else None,
-        }
     return tuple(
         SessionView.model_validate(view.model_dump(mode="json")).model_copy(deep=True)
         for view in grouped.values()
     )
-
-
-@dataclass(frozen=True)
-class _TrajectoryContext:
-    trajectory: Trajectory
-    identity: str
-    session_id: str | None
-    parent_identity: str | None
-    source: str
-
-
-@spec(
-    "Embedded children may inherit the parent session; document IDs remain parent-scoped"
-)
-@link("repo://docs/trajectory.md")
-def _trajectory_contexts(
-    trajectories: Sequence[Trajectory],
-    parent: _TrajectoryContext | None = None,
-) -> Iterator[_TrajectoryContext]:
-    """Scope document IDs by ancestry; only embedded children inherit run identity."""
-    for trajectory in trajectories:
-        if parent is None:
-            require_atif_version(trajectory)
-        local_id = quote(
-            trajectory.trajectory_id or trajectory.session_id or "", safe=""
-        )
-        context = _TrajectoryContext(
-            trajectory=trajectory,
-            identity=f"{parent.identity}/{local_id}" if parent else local_id,
-            session_id=trajectory.session_id or (parent.session_id if parent else None),
-            parent_identity=parent.identity if parent else None,
-            source=trajectory_source(trajectory) or (parent.source if parent else ""),
-        )
-        yield context
-        yield from _trajectory_contexts(trajectory.subagent_trajectories or (), context)

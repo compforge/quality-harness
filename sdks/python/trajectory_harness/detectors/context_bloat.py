@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from trajectory_harness._measurements import measured_result, numeric_measurement
 from trajectory_harness.detect import DetectionResult, DetectorSpec, Finding
 from trajectory_harness.measure import Measurements
-from atif import Trajectory
+from trajectory_harness.smells import CONTEXT_BLOAT_WITHOUT_COMPACT
+from trajectory_harness.atif import Trajectory
 
 MIN_LAST_INPUT_TOKENS = 16_000
 MIN_INPUT_GROWTH_RATIO = 2.0
@@ -25,6 +26,7 @@ class ContextBloatWithoutCompactDetector:
         category="cost",
         kind="common",
         owner="trajectory_harness",
+        smells=(CONTEXT_BLOAT_WITHOUT_COMPACT,),
     )
 
     def detect(
@@ -66,7 +68,7 @@ class ContextBloatWithoutCompactDetector:
             explanation=summary,
             findings=(
                 Finding(
-                    code="context_bloat_without_compact",
+                    code=CONTEXT_BLOAT_WITHOUT_COMPACT.code,
                     severity="warning",
                     summary=summary,
                     step_ids=result.step_ids,

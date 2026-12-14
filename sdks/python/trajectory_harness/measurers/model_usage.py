@@ -12,7 +12,7 @@ from trajectory_harness.measurers._tokens import (
     OUTPUT_TOKEN_ATTRIBUTES,
     token_count,
 )
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 
 from trajectory_harness.model import recorded_step_duration_ms, step_id, step_operation
 
@@ -163,7 +163,8 @@ class ModelUsageMeasurer:
         calls = [
             step
             for step in trajectory.steps
-            if step_operation(step) in MODEL_OPERATIONS
+            if not step.original_trajectory_id
+            and step_operation(step) in MODEL_OPERATIONS
         ]
         if not calls:
             return MeasurementResult(

@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 from agent_ledger.common import SessionRef
 from agent_ledger.observation import SourceRef
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 from spec_case import link, spec
 
 from trajectory_harness.measure import MeasurementResult

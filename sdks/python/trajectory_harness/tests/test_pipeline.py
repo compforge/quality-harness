@@ -227,9 +227,15 @@ def test_harness_persists_current_run_and_rerenders_without_source(tmp_path):
     assert trajectory_recording_id(result.artifact.dataset.trajectories[0]) == "ok"
     dataset_doc = json.loads(result.dataset_path.read_text())
     assert "bundles" not in dataset_doc["dataset"]
-    persisted = dataset_doc["dataset"]["trajectories"][0]
-    assert persisted["schema_version"] == "ATIF-v1.8"
-    assert persisted["extra"]["quality_harness"]["recording"]["id"] == "ok"
+    assert "trajectories" not in dataset_doc["dataset"]
+    path = result.run_dir / dataset_doc["dataset"]["trajectory_files"][0]
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert rows[0]["meta"]["schema_version"] == "ATIF-v2.0"
+    persisted = rows[1]["trajectory"]
+    assert (
+        persisted["extensions"]["org.compforge.quality-harness"]["recording"]["id"]
+        == "ok"
+    )
     assert [item.phase for item in result.artifact.build.summary.issues] == [
         "load",
         "fetch",
@@ -263,6 +269,11 @@ def test_harness_persists_current_run_and_rerenders_without_source(tmp_path):
     assert "Verification evidence" in html
     assert "Detection evidence" in html
     assert "repeated_tool_call" in html
+    smell = loaded.run.detector_specs[0].smells[0]
+    assert smell.code == "repeated_tool_call"
+    assert smell.description in html
+    assert smell.counterexamples[0] in html
+    assert "smells" not in persisted
     assert "Measurement evidence" in html
     assert "input_tokens" in html
     assert "CCR details" in html

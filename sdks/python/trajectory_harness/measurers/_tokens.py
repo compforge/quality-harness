@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from atif import Step
+from trajectory_harness.atif import Step
 
 from trajectory_harness.model import step_attributes
 
@@ -43,12 +43,10 @@ CACHED_INPUT_TOKEN_ATTRIBUTES = (
 
 def token_count(step: Step, names: tuple[str, ...]) -> int | None:
     standard = {
-        INPUT_TOKEN_ATTRIBUTES: step.metrics.prompt_tokens if step.metrics else None,
-        OUTPUT_TOKEN_ATTRIBUTES: (
-            step.metrics.completion_tokens if step.metrics else None
-        ),
+        INPUT_TOKEN_ATTRIBUTES: step.metrics.input_tokens if step.metrics else None,
+        OUTPUT_TOKEN_ATTRIBUTES: (step.metrics.output_tokens if step.metrics else None),
         CACHED_INPUT_TOKEN_ATTRIBUTES: (
-            step.metrics.cached_tokens if step.metrics else None
+            step.metrics.cache_read_tokens if step.metrics else None
         ),
     }.get(names)
     value = _non_negative_int(standard)

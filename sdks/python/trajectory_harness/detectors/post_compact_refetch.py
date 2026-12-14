@@ -8,7 +8,8 @@ from trajectory_harness._steps import is_compact_step
 from trajectory_harness._tool_calls import tool_calls
 from trajectory_harness.detect import DetectionResult, DetectorSpec, Finding
 from trajectory_harness.measure import Measurements
-from atif import Trajectory
+from trajectory_harness.smells import POST_COMPACT_REFETCH
+from trajectory_harness.atif import Trajectory
 
 from trajectory_harness.model import step_id, step_start_ms
 
@@ -22,6 +23,7 @@ class PostCompactRefetchDetector:
         category="cost",
         kind="common",
         owner="trajectory_harness",
+        smells=(POST_COMPACT_REFETCH,),
     )
 
     def detect(
@@ -96,7 +98,7 @@ class PostCompactRefetchDetector:
             explanation=summary,
             findings=(
                 Finding(
-                    code="post_compact_refetch",
+                    code=POST_COMPACT_REFETCH.code,
                     severity="warning",
                     summary=summary,
                     step_ids=step_ids,

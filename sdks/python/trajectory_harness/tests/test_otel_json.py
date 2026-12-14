@@ -97,8 +97,8 @@ def test_loads_ordered_genai_steps_and_synthesizes_tool_messages(tmp_path):
     assert step_name(tool) == "file_read"
     assert step_status(tool) == "ok"
     assert step_duration_ms(tool) == 3
-    assert tool.tool_calls[0].arguments == {"path": "a.go"}
-    assert tool.observation.results[0].content == "package a"
+    assert tool.actions[0].arguments == {"path": "a.go"}
+    assert tool.actions[0].output[0].text == "package a"
     assert step_attributes(tool)["service.name"] == "reviewer"
     assert step_attributes(tool)["otel.scope.name"] == "agentgo"
 
@@ -130,7 +130,7 @@ def test_promotes_message_attributes_from_events(tmp_path):
 
     trajectory = OTelJsonLoader().load(path)[0]
 
-    assert trajectory.steps[0].message == "done"
+    assert trajectory.steps[0].content[0].text == "done"
 
 
 def test_preserves_nested_agent_workflow_step_tree(tmp_path):

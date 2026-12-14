@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Iterable, Literal
 
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
+from trajectory_harness.loaders.atif_json import encode_documents, decode_documents
 
 from trajectory_harness.detect import DetectorSpec, TrajectoryDetection
 from trajectory_harness.verify import VerifierSpec, TrajectoryVerification
@@ -21,8 +22,6 @@ from trajectory_harness.model import (
     require_trajectory_id,
     step_failure,
     trajectory_execution,
-    trajectory_from_dict,
-    trajectory_to_dict,
 )
 
 MetricAggregation = Literal["count", "rate", "sum", "mean", "p50", "p95"]
@@ -57,9 +56,7 @@ class TrajectoryAnalysisRun:
             "created_at": self.created_at.isoformat(),
             "dataset_id": self.dataset_id,
             "dataset_version": self.dataset_version,
-            "trajectories": [
-                trajectory_to_dict(item) for item in _run_trajectories(self)
-            ],
+            "atif_documents": encode_documents(_run_trajectories(self)),
             "trajectory_ids": list(self.trajectory_ids),
             "trajectory_targets": dict(self.trajectory_targets),
             "detections": [item.to_dict() for item in self.detections],
@@ -77,9 +74,7 @@ class TrajectoryAnalysisRun:
     def from_dict(cls, value: dict[str, Any]) -> TrajectoryAnalysisRun:
         trajectories = {
             require_trajectory_id(trajectory): trajectory
-            for trajectory in (
-                trajectory_from_dict(item) for item in value.get("trajectories", ())
-            )
+            for trajectory in decode_documents(value["atif_documents"])
         }
 
         def trajectory_for(item: dict[str, Any]) -> Trajectory:

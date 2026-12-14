@@ -8,7 +8,7 @@ loop 与确定性操作构成的 pipeline。它不替代 eval_harness 的最终�
 trace_harness 对物理 span、耗时与错误传播的归因。
 
 外部 session / trace 先由 `RecordingSource` 发现和读取，再经 `TrajectoryLoader` 转为业界
-ATIF v1.8 `Trajectory`，再从中确定性派生 `Measurements`。Trajectory 与 Measurements 共同作为
+ATIF v2.0 `Trajectory`，再从中确定性派生 `Measurements`。Trajectory 与 Measurements 共同作为
 Detector、Verifier 的输入；原生 ATIF 不需要再投影为一套 Harness 私有格式。轨迹事实、
 评估结论、批量指标和报告逐层分离：Failure 不是低分，Measurement 也不是 Dataset 级 Metric。
 
@@ -16,12 +16,14 @@ Detector、Verifier 的输入；原生 ATIF 不需要再投影为一套 Harness 
 
 ```
 trajectory_harness/
-├── model.py             # 上游 ATIF 类型重导出 + namespaced extra 访问器
+├── atif.py              # RFC 0004 TrajectoryWithSteps、Action、ContentPart 与 Metrics
+├── model.py             # Adapter 构造函数与 extensions 访问器
 ├── source.py            # RecordingQuery / RecordingRef / RecordingSource
 ├── dataset.py           # versioned Trajectory Unit facts / annotation relation
 ├── build.py             # Source + Loader → 固定 Dataset；领域对齐 annotation
 ├── failures.py          # LLM 等通用低基数 Failure taxonomy 与构造函数
 ├── loaders/             # 原生 ATIF 读取 + session/OTLP 等来源到 ATIF 的 Adapter
+├── smells.py            # Smell 定义、通用模式与合理反例
 ├── detect.py            # DetectorSpec / DetectionResult / Finding 与发现编排
 ├── verify.py            # VerifierSpec / VerificationResult 与判定编排
 ├── measure.py           # MeasurerSpec / MeasurementResult 与测量编排函数
@@ -35,7 +37,7 @@ trajectory_harness/
 ├── report_provenance.py # generation provenance 分组与报告投影
 ├── verdict.py           # 运行健康 + 可选领域 Policy → verdict.json
 ├── pipeline.py          # Builder + Runner + Reporter 一键编排门面
-├── detectors/           # 可复用行为模式发现；一个文件一种 Finding
+├── detectors/           # 可复用行为模式发现；一个文件一种检测规则
 ├── verifiers/           # 硬规则与软规则 verifier；一个文件一种判定
 ├── measurers/           # 单轨迹事实测量；一个文件一种测量关注点
 └── tests/               # ATIF、loader 与 verifier 契约测试
@@ -43,25 +45,18 @@ trajectory_harness/
 
 ## 关键约定
 
-- **ATIF 是唯一 Trajectory 契约**：直接依赖第三方 `atif` v1.8 Pydantic models，不定义平行的
-  `Trajectory / Step` schema。`dataset.json` 原样保存合法 ATIF；Harness 私有来源或诊断事实只能进入
-  ATIF `extra.quality_harness`，不得新增私有顶层字段。
-- **仅支持 v1.8**：Loader、Dataset 与 SessionView 拒绝旧版本，包括内嵌子轨迹；不做历史兼容。
-  message / observation 的 text/image/audio 数组保留结构及媒体引用，不自动转写或估算媒体 token。
-  SessionView 可展开子轨迹；Dataset 仍按顶层文档定义分析单位，禁止因视图展开重复统计。
+- **ATIF v2.0** 采用 Harbor RFC 0004 草案的 consolidated trajectories NDJSON。原始事件流需先归并。
+  一个文件可以包含多条独立路径。保留 session、manifest、扩展和媒体引用，不自动读取外部文件。
+  旧版单文档 ATIF 与 Dataset schema 4 输入需重新导出。
 - **Source 只负责选择和读取**：Source 返回轻量 `RecordingRef` 和原始 `Recording`，不解析为
   `Trajectory`，也不执行判定；领域标签作为 `TrajectoryAnnotation` 与 Dataset 组合，不塞进 Source 契约。
 - **证据与复评**：Trajectory 是 Observation，`trajectory_id` 定义 Unit grain；`TrajectoryDataset` 固定 Case + Trajectory Unit 与 `TrajectoryAnnotation`。每次 `TrajectoryAnalysisRun` 记录实际选择的 Detector / Verifier / Measurer / Policy，并只填充自己的 Worksheet；同一 Dataset 可按成本或效果反复分析，详见 [`../../../docs/evaluation.md`](../../../docs/evaluation.md#dataset-与反复评估)。
 - **两个正交维度**：Detector 与 Verifier 的 `category` 只表达关注面 `cost / effect`，`rule_type` 只表达规则形态 `hard / soft`；两者不可互相推导。`target` 另行表达一行当前分析谁，如 CCR 的 Review 1 / Review 2。
-- **Loader 只做标准化适配**：`ATIFJsonLoader` 直接校验标准格式；session/OTLP Loader 把来源字段映射到
-  ATIF 的 `agent / steps / tool_calls / observation / metrics`。无法无损映射的来源事实保留在 namespaced
-  `extra`，Detector / Verifier 不读取原始 Recording。Dataset Builder 也通过 `extra.quality_harness.recording`
-  附加 `recording_id` 与 URI，不改变 ATIF schema。
-- **执行层级遵循 ATIF**：顺序由 ATIF `step_id` 表达，多 agent 使用 `subagent_trajectories` 与
-  `SubagentTrajectoryRef`。OTel span parent、operation、duration 等遥测事实仅作为来源扩展保留，
-  不提升为另一套通用 Step 字段，通用模型不引入 Stage。
+- **框架转换归 Agent Ledger**。Harness 的 `ATIFJsonLoader` 读取已归并的标准记录，`OTelJsonLoader`
+  接入已有 OTLP 数据。Step 的 `content / actions / metrics` 和路径的 `parent_trajectory_id` 遵循 v2。
+  Delta 路径保留原编号，读取时验证同文件父路径可提供缺失前缀。分析结果独立保存在 Run。
 - **Failure 是可选执行事实扩展**：ATIF 尚未定义统一失败 taxonomy 时，Loader 可在
-  `extra.quality_harness` 中保留 `Failure / ExecutionResult`；分类使用 `kind / phase / error_type` 三个
+  `extensions["org.compforge.quality-harness"]` 中保留 `Failure / ExecutionResult`；分类使用 `kind / phase / error_type` 三个
   正交维度，不改变 ATIF 顶层与 Step 契约。
 - **Detector Finding 不回填 Failure**：`DetectionResult` 是 Detector 的执行结果，诊断发现写入
   `findings`，并用 `hypotheses` 表达可能原因；业务契约不合格由 Verifier 使用 `verdict=fail`，
@@ -70,6 +65,8 @@ trajectory_harness/
   输出可选 `verdict` 和/或 `score`。两者都可度量成本或效果，也都可使用硬规则或软规则。Measurer
   只是派生 Measurement 的实现机制；无法适用和插件自身报错通过各自 `status` 表达，不能伪装为
   0 分或 0 成本。
+- **Detector 从观测证据产出 Finding**：`DetectorSpec.smells` 可为部分发现补充模式描述与合理反例。
+  `Finding.code` 独立标识发现类型，同一 Detector 可同时报告已知模式和其他发现。
 - **Finding 是诊断发现**：Finding 表示 Detector 解释出的具体问题模式，用 `step_ids` 锚定证据并用
   `hypotheses` 记录可能原因；可直接计数、求和的 token、调用次数和耗时仍是 Measurement。
 - **通用 Detector 沉淀 Finding**：围绕 system prompt、tool set 和 loop mechanism 积累可复用
@@ -86,7 +83,7 @@ trajectory_harness/
 - **三段式生命周期**：`TrajectoryDatasetBuilder` 从 Source/Loader 构建带 annotation 的
   版本化 Dataset；`TrajectoryAnalysisRunner` 以实际选择的 Detector / Verifier / Measurer / Policy 消费固定 Dataset；`TrajectoryReportBuilder`
   只消费已持久化 Run artifact。`TrajectoryHarness` 只是编排门面，不吸收领域逻辑。
-- **Dataset 先于 Run，Run 先于视图**：`dataset.json` 保存可反复评估的 Unit facts 与 annotation，
+- **Dataset 先于 Run，Run 先于视图**：`dataset.json` 索引 ATIF 文件和标注，
   `run.json` 只保存本次评价并引用 Dataset 中的 trajectory id，`report.html` 是纯下游视图。
   历史 run 由 Reporter 外部加载，不复制进新 `run.json`；重渲染不能重新抓 Source 或运行插件。
 - **Finding 不自动决定 Verdict**：没有领域 `TrajectoryVerdictPolicy` 时 run 为 `skipped`
@@ -96,7 +93,7 @@ trajectory_harness/
 ## References
 
 - 设计与外部实现取舍：[`../../../docs/trajectory.md`](../../../docs/trajectory.md)
-- ATIF v1.8：<https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md>
+- ATIF v2.0：<https://github.com/harbor-framework/harbor/blob/main/rfcs/0004-trajectory-format-v2.md>
 - OTel GenAI 语义约定：<https://opentelemetry.io/docs/specs/semconv/gen-ai/>
 
 ## 总纲与职责
@@ -118,10 +115,10 @@ See `docs/trajectory.md` for the fact-to-view boundaries.
 
 `session_views` exports ATIF evidence through Agent Ledger's `observation.SessionView`.
 Each view contains one explicitly attributed Session. Trace uses the same model directly through
-its extractors. Missing identity stays unassigned; never infer it from a business Unit. Retain
-unmatched tool outcomes and evidence issues. See repository `docs/session.md`.
+its extractors. Missing identity stays unassigned; never infer it from a business Unit. Preserve
+action outputs and evidence issues. See repository `docs/session.md`.
 
 Measurement 展示复用 `MeasurementSpec` 与 `aggregate_measurements`，不按指标名维护 UI 清单。
-`measurement_views` 只读取固定 Run：Session 按显式 session_id 关联，Global 按顶层 Trajectory 身份聚合一次，
+`measurement_views` 只读取固定 Run：Session 按显式 session_id 关联，Global 按 Trajectory 身份聚合一次，
 不因共享 Session 或子轨迹视图展开重复计数。`summary_aggregation` 必须属于已声明的 aggregations；省略时使用其第一项。
 导出的 `measurement-views.json` 与原生 SessionView 分开保存，通过 session-views/index.json 关联，不把派生结果回写到原始事实。

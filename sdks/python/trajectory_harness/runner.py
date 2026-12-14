@@ -11,7 +11,7 @@ from trajectory_harness.detect import Detector, DetectorSpec, detect
 from trajectory_harness.verify import Verifier, VerifierSpec, verify
 from trajectory_harness.measure import Measurer, MeasurerSpec, measure
 from trajectory_harness.metrics import TrajectoryAnalysisRun, aggregate_metrics
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 
 from trajectory_harness.model import AnalysisCategory
 
@@ -154,7 +154,12 @@ def _verifier_specs(verifiers: Sequence[Verifier]) -> tuple[VerifierSpec, ...]:
 
 
 def _detector_specs(detectors: Sequence[Detector]) -> tuple[DetectorSpec, ...]:
-    return tuple({item.spec.detector_id: item.spec for item in detectors}.values())
+    specs: dict[str, DetectorSpec] = {}
+    for detector in detectors:
+        spec = detector.spec
+        if specs.setdefault(spec.detector_id, spec) != spec:
+            raise ValueError(f"conflicting detector specs for {spec.detector_id!r}")
+    return tuple(specs.values())
 
 
 def _measurer_specs(measurers: Sequence[Measurer]) -> tuple[MeasurerSpec, ...]:

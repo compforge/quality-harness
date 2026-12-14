@@ -105,24 +105,17 @@ observations are absent; a prepared empty collection remains empty after saving 
 
 ## Trajectory
 
-`trajectory_harness.session_views(trajectories)` groups declared ATIF `session_id` values, including
-ATIF-defined inheritance for embedded children,
+`trajectory_harness.session_views(trajectories)` groups declared ATIF `session_id` values
 under the `atif` source namespace. Trajectory/Step IDs retain evidence identity inside each Session;
 multiple trajectory documents with the same declared Session can contribute without mixing other
 Sessions. Missing Session identity produces no fabricated SessionView. Report indexes record those
 documents as `unassigned_trajectories`.
 
-User messages become Input observations without guessing their delivery mode. Single-call model
-steps use recorded requests when available; missing requests are issues. Aggregate model-call
-counts remain Operations. ATIF agent, execution and extension metadata remain source evidence,
-without being promoted into a Session completion claim.
-
-Tool-result association prefers exact nonempty IDs with a unique call match. One call and one
-result in the same source Step can be associated when at least one ID is absent and no supplied IDs
-conflict; the view marks this as `single-call-step` and does not invent a native ID. Equal counts of
-multiple calls/results do not prove their correspondence. Unmatched results remain response-only
-ToolCall observations with association issues; unmatched proposals remain Operations. No result is
-discarded for lack of a request ID.
+User content becomes Input. Model calls retain recorded requests where available.
+Each ATIF v2 action owns its output. Agent Ledger evidence preserves native call IDs,
+unresolved outcomes and response-only tools. Missing requests remain visible as gaps.
+A tool proposal without evidence of execution stays an Operation. Session completion
+is independent of an individual step or trajectory status.
 
 `TrajectoryReportBuilder.write` and `rerender` write `session-views/index.json` and one JSON per
 Session alongside `report.html`, using only trajectories selected in the saved analysis. Re-rendering

@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from atif import Step, Trajectory
+from trajectory_harness.atif import Step, Trajectory
 
 from trajectory_harness._tool_calls import tool_names
 from trajectory_harness.detect import DetectionResult, DetectorSpec, Finding
 from trajectory_harness.measure import Measurements
+from trajectory_harness.smells import RETRY_LOOP
 from trajectory_harness.model import (
     step_failure,
     step_id,
@@ -27,6 +28,7 @@ class RetryLoopDetector:
         category="cost",
         kind="common",
         owner="trajectory_harness",
+        smells=(RETRY_LOOP,),
     )
 
     def detect(
@@ -64,7 +66,7 @@ class RetryLoopDetector:
             recovered = any(step_failure(step) is None for step in later)
             findings.append(
                 Finding(
-                    code="retry_loop",
+                    code=RETRY_LOOP.code,
                     severity="warning",
                     summary=(
                         f"Action was attempted {len(retried)} times after an observed "

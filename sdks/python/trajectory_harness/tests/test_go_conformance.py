@@ -55,7 +55,7 @@ def test_go_python_session_measurement_conformance():
                 else None,
             )
             if duration is None:
-                step.extra["quality_harness"].pop("duration_ms")
+                step.extensions["org.compforge.quality-harness"].pop("duration_ms")
             steps.append(step)
         identity = session["session"]["id"]
         trajectories.append(

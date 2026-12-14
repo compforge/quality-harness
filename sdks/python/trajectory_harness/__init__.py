@@ -1,7 +1,15 @@
 """Measure, detect, verify, aggregate, and report ATIF trajectories."""
 
-from atif import Step as Step
-from atif import Trajectory as Trajectory
+from trajectory_harness.atif import (
+    Action as Action,
+    ContentPart as ContentPart,
+    StepMetrics as StepMetrics,
+    Agent as Agent,
+    TrajectoryMetadata as TrajectoryMetadata,
+)
+from trajectory_harness.loaders.atif_json import atif_lines as atif_lines
+from trajectory_harness.atif import Step as Step
+from trajectory_harness.atif import Trajectory as Trajectory
 
 from trajectory_harness.build import DatasetBuildResult as DatasetBuildResult
 from trajectory_harness.build import DatasetBuildSummary as DatasetBuildSummary
@@ -13,6 +21,7 @@ from trajectory_harness.dataset import TrajectoryDataset as TrajectoryDataset
 from trajectory_harness.dataset import (
     TrajectoryAnnotation as TrajectoryAnnotation,
 )
+from trajectory_harness.smells import Smell as Smell
 from trajectory_harness.detect import DetectionResult as DetectionResult
 from trajectory_harness.detect import Detector as Detector
 from trajectory_harness.detect import DetectorSpec as DetectorSpec
@@ -34,11 +43,20 @@ from trajectory_harness.detectors.oversized_tool_observation import (
 from trajectory_harness.detectors.repeated_tool_call import (
     RepeatedToolCallDetector as RepeatedToolCallDetector,
 )
+from trajectory_harness.detectors.repeated_tool_observation import (
+    RepeatedToolObservationDetector as RepeatedToolObservationDetector,
+)
 from trajectory_harness.detectors.retry_loop import (
     RetryLoopDetector as RetryLoopDetector,
 )
 from trajectory_harness.detectors.short_decision_churn import (
     ShortDecisionChurnDetector as ShortDecisionChurnDetector,
+)
+from trajectory_harness.detectors.text_repetition import (
+    TextRepetitionDetector as TextRepetitionDetector,
+)
+from trajectory_harness.detectors.tool_call_loop import (
+    ToolCallLoopDetector as ToolCallLoopDetector,
 )
 from trajectory_harness.detectors.unchanged_tool_retry import (
     UnchangedToolRetryDetector as UnchangedToolRetryDetector,

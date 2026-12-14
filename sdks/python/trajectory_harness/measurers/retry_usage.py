@@ -6,9 +6,9 @@ from dataclasses import dataclass
 
 from trajectory_harness._tool_calls import tool_calls, tool_retry_transitions
 from trajectory_harness.measure import MeasurementResult, MeasurementSpec, MeasurerSpec
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 
-from trajectory_harness.model import step_failure, step_id, step_status
+from trajectory_harness.model import step_id
 
 _DISTRIBUTION_AGGREGATIONS = ("sum", "mean", "p50", "p95")
 
@@ -80,11 +80,7 @@ class RetryUsageMeasurer:
                 explanation="Trajectory contains no tool calls.",
             )
 
-        failed = tuple(
-            call
-            for call in calls
-            if step_failure(call.step) is not None or step_status(call.step) == "error"
-        )
+        failed = tuple(call for call in calls if call.failed)
         transitions = tool_retry_transitions(trajectory.steps)
         unchanged = sum(not item.arguments_changed for item in transitions)
         changed = sum(item.arguments_changed for item in transitions)

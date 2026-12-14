@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from trajectory_harness._tool_calls import tool_calls, tool_retry_transitions
 from trajectory_harness.detect import DetectionResult, DetectorSpec, Finding
 from trajectory_harness.measure import Measurements
-from atif import Trajectory
+from trajectory_harness.smells import UNCHANGED_TOOL_RETRY
+from trajectory_harness.atif import Trajectory
 
 from trajectory_harness.model import step_id
 
@@ -23,6 +24,7 @@ class UnchangedToolRetryDetector:
         category="cost",
         kind="common",
         owner="trajectory_harness",
+        smells=(UNCHANGED_TOOL_RETRY,),
     )
 
     def detect(
@@ -68,7 +70,7 @@ class UnchangedToolRetryDetector:
             explanation=summary,
             findings=(
                 Finding(
-                    code="unchanged_tool_retry",
+                    code=UNCHANGED_TOOL_RETRY.code,
                     severity="warning",
                     summary=summary,
                     step_ids=step_ids,

@@ -237,18 +237,6 @@ wheels = [
 ]
 
 [[package]]
-name = "atif"
-version = "1.8.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "pydantic" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/80/25/88f175844855543a26cf9d7812df1ea0ca7ccdb6ec965c8f13a8daa248cc/atif-1.8.0.tar.gz", hash = "sha256:f5b07100f9bf93d035f0b6103e6dbd7f0a90d9308eaaf610044ddd8cd3e50858", size = 10031, upload-time = "2026-10-11T19:50:55.872Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/88/37/0326a9f875b0acbd4d065a93e26ec7cbb5c148375221051f83b5847e812e/atif-1.8.0-py3-none-any.whl", hash = "sha256:b002ade91e50a5925e6f540adc0f5f5cdc6afdd806efc6282b69f03d461958cc", size = 12832, upload-time = "2026-10-11T19:50:54.702Z" },
-]
-
-[[package]]
 name = "attrs"
 version = "26.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1096,11 +1084,10 @@ wheels = [
 
 [[package]]
 name = "quality-harness"
-version = "0.16.10"
+version = "0.16.11"
 source = { editable = "." }
 dependencies = [
     { name = "agent-ledger" },
-    { name = "atif" },
     { name = "harness-common" },
     { name = "harness-toolbox", extra = ["http", "llm"] },
     { name = "httpx" },
@@ -1135,7 +1122,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "agent-ledger", git = "https://github.com/compforge/agent-ledger?subdirectory=python&rev=34cb6d2b20019145763238c746cbe76505295e77" },
-    { name = "atif", specifier = ">=1.8,<1.9" },
     { name = "harness-common", editable = "common" },
     { name = "harness-toolbox", extras = ["http", "llm"], editable = "toolbox" },
     { name = "harness-toolbox", extras = ["kube"], marker = "extra == 'kube'", editable = "toolbox" },

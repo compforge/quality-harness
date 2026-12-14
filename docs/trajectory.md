@@ -2,18 +2,20 @@
 
 ## 1. 定位
 
-trajectory_harness 把 agent 的决策与行动序列变成可反复分析的质量资产，核心是对轨迹问题
-持续做三件事：
+Trajectory Skill 描述如何分析执行轨迹、改进 Agent 并验证改动。这是递归自我改进（RSI）的一种实践。
+Agent Ledger 负责把框架运行数据转换为 ATIF v2，Trajectory Harness / SDK 基于这些事实执行可重复的分析。
+项目持有任务目标、领域判据、干预权限和验证环境。
 
-1. **量化**：记录效果、成本、调用、耗时和失败等可比较信号；
-2. **细化**：把模糊的“轨迹不好”下钻到具体 trajectory、step、行为模式和证据；
-3. **积累**：持久化 Dataset、Run 和趋势，并把反复出现的问题、证据模式和分析方法沉淀为
-   可复用的质量资产。
+| 阶段 | Skill 指导的问题 | SDK 与项目提供的证据或动作 |
+|---|---|---|
+| Observation | 实际发生了什么，有何异常模式 | 用 ATIF 固定执行事实，Measurer 量化，Detector 从证据生成 Finding，Smell 可描述值得检查的模式 |
+| Evaluation | 结果与过程是否达到目标 | Verifier 应用明确判据或领域 rubric，项目决定是否出 Verdict |
+| Diagnosis | 哪一步开始偏离，有何反例 | 用 trajectory_id、step_id、action_id 回查请求、结果和上下文，检验原因假设 |
+| Intervention | 改哪一处能改变行为 | 项目调整模型、工具、指令或编排，记录改动版本和预期效果 |
+| Verification | 改动是否生效，有何代价 | 在可比任务上重新执行，用相同判据比较新旧 Dataset 的效果、速度和成本 |
 
-`measure / detect / verify` 是支撑这三个目标的处理手段，不是 trajectory_harness 的项目定位。
-Harness 主要回答“哪里有问题、证据是什么、程度和趋势如何”；从问题走到“下一步改哪里”，
-需要上层 quality plugin 的 trajectory skill 结合被测项目的 prompt、tool、loop、compact 和编排上下文，再设计
-可对照的改进实验。
+同一 Dataset 上的新 EvaluationRun 能验证规则变化。验证 Agent 行为变化需要新执行产生的新轨迹。
+五个阶段都能补充领域知识，通用 SDK 不规定项目必须实现五套插件。
 
 ### 总纲：执行、观察、改进
 
@@ -58,7 +60,7 @@ Harness 主要回答“哪里有问题、证据是什么、程度和趋势如何
 RecordingSource
   -> Recording                         原始 record / trace，中间产物
   -> TrajectoryLoader / Adapter
-  -> ATIF v1.8 Trajectory               业界标准的过程事实
+  -> ATIF v2.0 Trajectory               业界标准的过程事实
        + TrajectoryAnnotation          人工、外部系统或模型提供的监督信息
   -> Trajectory Unit                   以 Case + Trajectory 为数据来源
   -> TrajectoryDataset                 可复用、版本化的 Unit facts
@@ -74,11 +76,11 @@ RecordingSource
   -> internal JSON / verdict.json / report.html
 ```
 
-ATIF `Trajectory` 是 trajectory_harness 的 Observation，也是贯穿全链路的主记录；Harness 要求
-ATIF v1.8 可选的 `trajectory_id` 在进入 Dataset 时存在，并将其作为 Unit key 和 Worksheet 行键。
+ATIF `Trajectory` 是 trajectory_harness 的 Observation，也是贯穿全链路的主记录；ATIF v2 要求
+每条路径有独立的 `trajectory_id`，同时作为 Dataset Unit key 和 Worksheet 行键。
 agent name、version、model 与 tool definitions 使用 ATIF 标准字段；Recording URI 以及
 instruction/skill、tool contract、loop、orchestration 等尚无标准字段的 provenance，只能进入
-ATIF namespaced `extra`。真实值由 Loader 或项目 wrapper 填写，Harness 不从 Dataset 或 Verifier
+ATIF namespaced `extensions`。真实值由 Loader 或项目 wrapper 填写，Harness 不从 Dataset 或 Verifier
 version 推断，也不为它们另建一套 Trajectory schema。
 Dataset Builder 负责把 Case seed、人工 label、reference 和
 LLM 生成的监督信息对齐到 Unit，形成可反复分析的 TrajectoryDataset。每组实际选择的 Detector、
@@ -98,9 +100,9 @@ loop，也可以包含由多个 agent loop 和确定性操作共同组成的 pip
 3. loop mechanism：上下文压缩、停止条件、轮次或时间预算等运行策略。
 
 Trajectory 是这些 loop 配置及其编排共同作用后的运行证据，不要求 Loader 反推出某个行为究竟由哪一段
-配置单独造成。本次 Dataset 选择的 ATIF 文档就是一行 Trajectory；多个 loop 按 ATIF v1.8 使用
-`subagent_trajectories` 与 `SubagentTrajectoryRef` 表达。OTel span parent 等来源拓扑可以保存在
-namespaced `extra` 供专门分析使用，但不成为另一套通用 Step tree。具体业务可以选择某段 step 或
+配置单独造成。一个文档可包含多条路径，子轨迹通过
+`parent_trajectory_id` 和 `parent_reason` 关联。OTel span parent 等来源拓扑可以保存在
+namespaced `extensions` 供专门分析使用，但不成为另一套通用 Step tree。具体业务可以选择某段 step 或
 subagent trajectory 进行评估，无需让通用 Harness 理解 Review 1、Review 2 等领域阶段。
 
 Trajectory 是规范化执行事实，Measurements 是从 Trajectory 确定性派生的数据；二者共同作为
@@ -135,8 +137,8 @@ Prompt View 按 message 的真实顺序、role 和内部章节组织；消息列
 这里的 loop 是一次实际 execution，不是 loop 算法或进程。以 CCR 为例，可把 R1 / R2 的每次
 loop execution 转为一条 ATIF Trajectory；这属于项目选择的评估粒度，不是 ATIF 强制一条文档
 只能包含一个 loop。一个原生 Session 可以承载多次 loop，所以多条 Trajectory 可以共享
-`session_id`，并投影进同一个 SessionView。`trajectory_id` 标识文档，不能替代 Session 身份。
-内嵌子轨迹的 Session 继承遵循 ATIF 契约，不从业务 Unit 或运行顺序猜测。
+`session_id`，并投影进同一个 SessionView。`trajectory_id` 标识路径，不能替代 Session 身份。
+Session 只按记录中显式的 `session_id` 归属。
 
 业务经过可能跨 Session，也可能只使用共享 loop 的部分调用；一个 loop 也可能服务多个业务目标。
 JobView 通过业务身份与调用引用组织这些工作，不通过拼接整份 SessionView 推断归属，也不自动把
@@ -183,38 +185,29 @@ Verifier 或 Dataset 提供。Detector 也可以结合这些领域输入发现�
 
 ### 2.1 Trajectory 与 Step
 
-`Trajectory` 与 `Step` 直接使用第三方 `atif` v1.8 Pydantic models。Step 按标准表达
-`system / user / agent` 消息、reasoning、tool calls、observations、LLM metrics 与 copied context；
-Harness 不复制这些字段，也不定义平行格式。Detector 与 Verifier 直接读取 ATIF；只有 Loader / Adapter
-读取 OTLP、session 或框架私有字段。顺序使用标准 `step_id`，多 agent 使用标准 subagent 结构。
+Python SDK 采用 [Harbor RFC 0004](https://github.com/harbor-framework/harbor/blob/4969b4058c2219e4cd497b468520abf828cfaffc/rfcs/0004-trajectory-format-v2.md)
+草案中的 `trajectories` 文档。框架侧通过 Agent Ledger 的 Adapter 生成 SessionView，
+再调用 Python `dumps_atif` 导出。已有 ATIF 直接交给 `ATIFJsonLoader`，OTLP 可用 `OTelJsonLoader`。
+原生请求、调用身份和未决状态由来源提供；分析端不从输出猜测请求。
 
-轨迹不是 trace tree 的别名。trace_harness 保留物理遥测事实并分析错误传播与拓扑；
-trajectory_harness 只保留 agent 决策和评估需要的语义步骤。
+### ATIF v2 输入与视图契约
 
-### ATIF v1.8 输入与视图契约
-
-Harness 仅接受并输出 `ATIF-v1.8`，内嵌子轨迹也必须声明这一版本。Loader、Dataset 与
-SessionView 入口拒绝其它版本，不升级旧文档，也不将格式不符解释为空轨迹。Python 使用第三方
-`atif>=1.8,<1.9` 的模型校验内容，格式定义以 Harbor ATIF RFC 为准。
-
-`Step.message` 与 `ObservationResult.content` 保留字符串或 text/image/audio ContentPart 数组。
-音频的 `media_type / path / duration_sec` 与图像引用原样保留（MIME 别名由上游模型标准化）；
-Loader 收到的 source URI 保留在 recording provenance 中，为相对媒体路径提供来源上下文。
-Harness 不读取媒体文件、不自动转写，也不从路径长度推算媒体大小或 token。工具结果字节指标
-度量的是序列化 observation 的 UTF-8 JSON 大小，而非引用文件的大小。缺少音频语义能力的业务
-Verifier 应返回 `status=not_applicable` 并说明原因，不能把未评估当作通过或零分。
-
-Dataset 一行仍对应一个顶层轨迹文档；内嵌子轨迹不自动变成额外分析行。SessionView 递归投影
-内嵌子轨迹：省略 session_id 的子轨迹继承父级 run identity，显式声明其它 session_id 的子轨迹
-进入对应视图；根节点缺少 session_id 时保持未归属。节点 ID 由祖先路径限定，避免不同父级下
-同名子轨迹冲突。视图保留原始 trajectory/session ID、父子关系、source、final_metrics、notes
-与 continuation 引用；外部 trajectory_path 保留为引用，不隐式加载文件。视图展开不代表父子
-轨迹步骤存在全局时间顺序，也不重复计算父级聚合 usage。
+- 文件为 UTF-8 NDJSON，第一行 `meta` 声明 `ATIF-v2.0` 和 `trajectories`。
+  `events` 需要在输入前完成归并。旧版 ATIF 和 Dataset schema 4 需从原始记录重新导出。
+- 内存中每条 `Trajectory` 对应 RFC 的 `TrajectoryWithSteps`。文件中分开写出
+  `session`、`trajectory`、`step`、`extension`。保留 manifest、Session 元数据、原生扩展和媒体引用，
+  不下载媒体。不同来源文档分别保存，避免错误合并同名 Session 的统计。
+- 每个 `trajectory_id` 在 Dataset 中唯一。Step 按路径连续编号，允许不同路径交错输入。
+  Delta 分支须在同一文件的父轨迹之后出现，只分析已序列化的步骤，保留首步编号和共享前缀引用。
+  自包含分支通过 `original_trajectory_id` 标记复制步骤。Session 视图按显式 Session ID 分组。
+- `Step.content` 保留多模态内容、推理和调用位置。每个 `Action` 关联自身参数、输出、耗时和错误。
+  工具结果大小按输出 JSON 的 UTF-8 字节数计算。输入 token 包含缓存读写，输出 token 包含推理。
+  `extensions["org.compforge.agent-ledger"]` 中的原始证据可用于复核。缺失的请求或结果仍保持未知。
 
 ### 2.2 Failure 与 ExecutionResult
 
 轨迹本身不保证成功。ATIF 尚未规定统一失败 taxonomy；来源提供这类事实时，Adapter 把它放入
-`extra.quality_harness`，Harness 可以读取为：
+`extensions["org.compforge.quality-harness"]`，Harness 可以读取为：
 
 ```python
 Failure(
@@ -298,7 +291,33 @@ catalog 和持久化 spec。
 - `MeasurementThresholdVerifier`：由业务显式提供 measurement、阈值、方向和稳定 verifier id，
   可复用同一个硬规则实现验证成本预算或效果下限。
 
-首批通用 Detector：
+#### Trajectory Smells
+
+Detector 从 Observation 中计算零到多个 Finding。Trajectory Harness 中，输入是 ATIF Trajectory 和
+可用的派生 Measurements。一次检测可以同时发现行为模式、证据缺口或其他值得关注的现象。
+例如，模型多次输出相同的文本，同时某次调用缺少用量信息，这两条发现分别保留各自的证据。
+
+Smell 是对部分发现的可复用解释。可选的 `DetectorSpec.smells` 为已知的 `Finding.code` 补充
+模式描述、作用范围（common/domain）和合理反例，随检测规则保存在 `run.json` 供报告展示。
+同一模式可供多个 Detector 使用。检测和聚合对全部 Finding 生效，包括没有 Smell 定义的发现。
+聚合仍区分 detector_id、code 和 severity，多个规则可能命中同一段行为，不能直接相加推断浪费。
+模式定义与命中结果都不回写 ATIF。是否有害、根因与干预方式由上层结合业务契约和反例分析。
+
+新增的三种确定性规则均需显式选择。阈值用于筛选候选片段。
+
+- `text_repetition` 在每个已记录的 Agent 消息文本片段或 reasoning_content 内单独检查，
+  归一化空白后，包含字母或数字的 1–96 字符片段连续重复至少 3 次，重复区间至少 12 字符。
+  排除复制的上下文、用户输入、工具结果和确定性派发。仅报告 Step 引用，不推断 token 分布或熵。
+- `tool_call_loop` 按工具调用 Step 比较有序的工具名与参数，同一步的批量调用算一组。
+  单步连续至少 3 次，或周期为 2–8 步的序列连续至少 2 次，记录每段最短周期的全部命中步骤。
+- `repeated_tool_observation` 要求连续调用同一工具、参数有变化，返回完全相同的非空文本。
+  只比较单调用、单结果且 ID 对齐的记录，排除明确失败、子轨迹引用及多模态结果。
+  不同搜索返回同一结果也可能排除了不同假设。
+
+两种工具序列检查均以用户或系统输入、复制的上下文和 compact 分段。调用相同可能是在复测，
+文本相同可能来自模板。语义等价、是否推进任务仍需结合具体证据判断。
+
+其他通用 Detector：
 
 - `repeated_tool_call`
 - `retry_loop`
@@ -345,7 +364,7 @@ agent 对轨迹做开放式检查，用于发现尚未被明确判据覆盖的�
 Finding，不因为使用了模型就变成 Verification 或 Verdict；反复出现且可稳定复现的模式，再沉淀为可复用
 Detector。
 
-新的通用 Detector 应在 `detectors/` 中按一种稳定 Finding 一个实现沉淀；依赖行业工具清单、
+新的通用 Detector 应在 `detectors/` 中按检测规则组织；依赖行业工具清单、
 业务阶段或特定结果契约的判断可以进入 domain Detector 或 Verifier，取决于产物是发现还是判据结论。
 pipeline 可以包含多个 loop，跨 loop 的
 编排与协作 Finding 同样由 domain Detector 先行沉淀，出现稳定跨业务模式后再上收为通用实现。
@@ -517,8 +536,8 @@ measurement.value.sum{target=review1,category=cost,measurer_id=model_usage,measu
 `TrajectoryHarness` 把 Dataset 和 AnalysisRun 规范化保存到 `runs/<scope>/<run-id>/`。文件拆分
 是为了复用和避免重复大体积轨迹，不改变“一行一个 trajectory_id”的 Worksheet grain：
 
-- `dataset.json`：Worksheet 的固定 seed，原样包含合法 ATIF Trajectory，并附带 TrajectoryAnnotation、RecordingQuery
-  与构建健康。
+- `trajectories-<index>.atif.jsonl` 保存标准 ATIF v2 轨迹。
+- `dataset.json` 保存 schema 5 文件索引、轨迹 ID 顺序、标注、查询和构建健康。
 - `run.json`：本次 TrajectoryAnalysisRun，DetectionResult/Finding、Verification 与 Measurement 通过 trajectory id 引用 Dataset，
   不重复存轨迹。
 - `report.html`：从 Worksheet 纯投影出的 UI-friendly 视图。
@@ -566,8 +585,8 @@ HTML 模板。这个“模型产物先落盘、报告可独立重建”的做法
 值以 `measurer_id + measurement name` 标识，目录提供标题、描述、单位、方向与聚合方式；注册并执行的新 Measurer
 自动进入展示，不需要在 Viewer 中增加指标分支。基础 token、model/tool 次数与累计调用耗时也来自同一套 Measurement。
 
-- Session 根据顶层 Trajectory 的显式 `session_id` 分组，保留可定位 ATIF Step 的证据；同一 Session 的多个 loop 只生成一个展示分组。
-- Global 对所选 Run 的顶层测量结果聚合一次，不展开子轨迹重复计数，也不包含 Session 分布或调用证据明细。
+- Session 根据各 Trajectory 的显式 `session_id` 分组，保留可定位 ATIF Step 的证据；同一 Session 的多个 loop 只生成一个展示分组。
+- Global 对所选 Run 的测量结果聚合一次，不展开子轨迹重复计数，也不包含 Session 分布或调用证据明细。
   业务侧选择当前 Review 对应的 Run/Worksheet；Harness 不理解 Review、Unit 或 Lane。
 - 数值聚合复用 `aggregate_measurements`。`MeasurementSpec.summary_aggregation` 选择已声明的一个聚合；省略时使用
   `aggregations` 的第一项。次数通常先声明 sum，比例和均值遵循自身定义，不能作为总次数相加。
@@ -608,14 +627,13 @@ Go 的 `Runner` 只执行确定性 Measurer，产出目录与逐 Session 结果�
 
 ## 6. 外部语义
 
-[ATIF v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)
-是唯一 Trajectory 数据契约，Python 实现直接依赖第三方 `atif` 包。OTel GenAI semantic conventions
+ATIF v2 是轨迹交换与存储契约。OTel GenAI semantic conventions
 提供 operation、message、metrics 和 `error.type` 等遥测词汇；`OTelJsonLoader` 负责把它们映射到
-ATIF 标准字段，无法无损映射的来源事实保留在 namespaced `extra`。Harness 只拥有 Dataset/Run、
+ATIF 标准字段，无法无损映射的来源事实保留在 namespaced `extensions`。Harness 只拥有 Dataset/Run、
 Measurements、Detector、Verifier 和报告流程，不拥有另一个 Trajectory IR。
 
 ### 扩展命名空间
 
-Harness 扩展统一读写 `extra.quality_harness`，不提供旧命名空间兼容或迁移。
-Trajectory 与 Step 的来源、执行和诊断事实均遵循此约定；其它 producer 的 `extra` 内容保持原样。
+Harness 扩展统一读写 `extensions["org.compforge.quality-harness"]`，不提供旧命名空间兼容或迁移。
+Trajectory 与 Step 的来源、执行和诊断事实均遵循此约定；其它 producer 的 `extensions` 内容保持原样。
 回归契约见 `sdks/python/trajectory_harness/tests/test_atif_json.py` 与 `test_pipeline.py`。

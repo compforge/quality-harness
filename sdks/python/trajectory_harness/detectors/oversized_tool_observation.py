@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 
-from trajectory_harness._tool_calls import has_tool_execution, tool_output_bytes
+from trajectory_harness._tool_calls import executions
+
 from trajectory_harness.detect import DetectionResult, DetectorSpec, Finding
 from trajectory_harness.measure import Measurements
+from trajectory_harness.smells import OVERSIZED_TOOL_OBSERVATION
 from trajectory_harness.model import (
     step_id,
-    step_output_messages,
 )
 
 MAX_TOOL_OUTPUT_BYTES = 64 * 1024
@@ -29,26 +30,25 @@ class OversizedToolObservationDetector:
         category="cost",
         kind="common",
         owner="trajectory_harness",
+        smells=(OVERSIZED_TOOL_OBSERVATION,),
     )
 
     def detect(
         self, trajectory: Trajectory, *, measurements: Measurements = ()
     ) -> DetectionResult:
         del measurements
-        reported = tuple(
-            step
-            for step in trajectory.steps
-            if has_tool_execution(step)
-            and (step.observation is not None or step_output_messages(step))
+        sized = tuple(
+            (call.step, size)
+            for call in executions(trajectory.steps)
+            if (size := call.output_bytes) is not None
         )
-        if not reported:
+        if not sized:
             return DetectionResult(
                 detector_id=self.spec.detector_id,
                 status="not_applicable",
                 explanation="Trajectory contains no reported tool output.",
             )
 
-        sized = tuple((step, tool_output_bytes(step)) for step in reported)
         oversized = tuple(
             (step, size) for step, size in sized if size > MAX_TOOL_OUTPUT_BYTES
         )
@@ -69,7 +69,7 @@ class OversizedToolObservationDetector:
             explanation=summary,
             findings=(
                 Finding(
-                    code="oversized_tool_observation",
+                    code=OVERSIZED_TOOL_OBSERVATION.code,
                     severity="warning",
                     summary=summary,
                     step_ids=tuple(step_id(step) for step, _ in oversized),

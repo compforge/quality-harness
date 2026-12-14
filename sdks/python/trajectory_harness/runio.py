@@ -14,9 +14,11 @@ from trajectory_harness.detect import DetectorSpec, TrajectoryDetection
 from trajectory_harness.verify import VerifierSpec, TrajectoryVerification
 from trajectory_harness.measure import MeasurerSpec, TrajectoryMeasurement
 from trajectory_harness.metrics import Metric, TrajectoryAnalysisRun
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 
-DATASET_SCHEMA = 4
+from trajectory_harness.loaders.atif_json import documents, atif_lines, read_atif
+
+DATASET_SCHEMA = 5
 RUN_SCHEMA = 5
 DATASET_FILE = "dataset.json"
 RUN_FILE = "run.json"
@@ -80,11 +82,20 @@ def write_dataset_artifact(directory: str | Path, build: DatasetBuildResult) -> 
 
     target_dir = Path(directory)
     target_dir.mkdir(parents=True, exist_ok=True)
+    files = []
+    for index, paths in enumerate(documents(build.dataset.trajectories)):
+        name = f"trajectories-{index}.atif.jsonl"
+        with (target_dir / name).open("w", encoding="utf-8") as output:
+            output.writelines(atif_lines(paths))
+        files.append(name)
     return _write_json(
         target_dir / DATASET_FILE,
         {
             "schema": DATASET_SCHEMA,
-            "dataset": build.dataset.to_dict(),
+            "dataset": {
+                **build.dataset.manifest(),
+                "trajectory_files": files,
+            },
             "build": build.summary.to_dict(),
         },
     )
@@ -101,7 +112,14 @@ def load_dataset_artifact(directory: str | Path) -> DatasetBuildResult:
             "unsupported trajectory dataset schema "
             f"{dataset_value.get('schema')!r}; expected {DATASET_SCHEMA}"
         )
-    dataset = TrajectoryDataset.from_dict(dataset_value["dataset"])
+    manifest = dataset_value["dataset"]
+    paths = []
+    for index, name in enumerate(manifest["trajectory_files"]):
+        if name != f"trajectories-{index}.atif.jsonl":
+            raise ValueError("invalid trajectory file reference")
+        with (Path(directory) / name).open(encoding="utf-8") as stream:
+            paths.extend(read_atif(stream))
+    dataset = TrajectoryDataset.from_manifest(manifest, paths)
     return DatasetBuildResult(
         dataset=dataset,
         summary=DatasetBuildSummary.from_dict(dataset_value.get("build") or {}),

@@ -5,10 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 
 from trajectory_harness.model import AnalysisCategory, RuleType
 from trajectory_harness.measure import Measurements
+from trajectory_harness.smells import Smell
 
 DetectorKind = Literal["common", "domain"]
 DetectionStatus = Literal["analyzed", "not_applicable", "error"]
@@ -26,8 +27,12 @@ class DetectorSpec:
     kind: DetectorKind = "domain"
     owner: str = ""
     rule_type: RuleType = "hard"
+    # Optional descriptions for the report. A detector can emit other findings too.
+    smells: tuple[Smell, ...] = ()
 
     def __post_init__(self) -> None:
+        if len({smell.code for smell in self.smells}) != len(self.smells):
+            raise ValueError("duplicate smell code in detector spec")
         if self.category not in ("cost", "effect"):
             raise ValueError("detector category must be 'cost' or 'effect'")
         if self.rule_type not in ("hard", "soft"):
@@ -42,6 +47,11 @@ class DetectorSpec:
             "owner": self.owner,
             "category": self.category,
             "rule_type": self.rule_type,
+            **(
+                {"smells": [smell.to_dict() for smell in self.smells]}
+                if self.smells
+                else {}
+            ),
         }
 
     @classmethod
@@ -54,6 +64,7 @@ class DetectorSpec:
             kind=value.get("kind", "domain"),
             owner=str(value.get("owner") or ""),
             rule_type=value.get("rule_type", "hard"),
+            smells=tuple(Smell.from_dict(item) for item in value.get("smells", ())),
         )
 
 

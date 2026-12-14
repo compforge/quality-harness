@@ -8,14 +8,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from atif import (
+from trajectory_harness.atif import (
     Agent,
-    Metrics,
-    Observation,
-    ObservationResult,
+    StepMetrics,
     Step,
-    ToolCall,
+    Action,
+    ContentPart,
     Trajectory,
+    ModelMetadata,
 )
 
 from trajectory_harness.model import (
@@ -168,8 +168,11 @@ class OTelJsonLoader:
             raw.get("endTimeUnixNano") or raw.get("end_time_unix_nano") or start_ns
         )
         status = _status(raw, attrs)
-        tool_calls = _atif_tool_calls(input_messages, attrs)
-        observation = _atif_observation(output_messages, attrs)
+        actions = (
+            _actions(input_messages, output_messages, attrs, step_id, status)
+            if operation == "execute_tool"
+            else []
+        )
         model_operation = operation in {
             "inference",
             "chat",
@@ -183,7 +186,8 @@ class OTelJsonLoader:
             operation=operation,
             name=_step_name(raw, attrs, operation),
             message=_step_message(output_messages, operation, attrs),
-            timestamp=_timestamp(start_ns),
+            start_time=_timestamp(start_ns),
+            end_time=_timestamp(end_ns),
             start_ms=start_ns / 1_000_000,
             duration_ms=max(0, end_ns - start_ns) / 1_000_000,
             status=status,
@@ -191,10 +195,12 @@ class OTelJsonLoader:
             input_messages=input_messages,
             output_messages=output_messages,
             attributes=attrs,
-            model_name=(
-                str(
-                    attrs.get("gen_ai.response.model")
-                    or attrs.get("gen_ai.request.model")
+            model=(
+                ModelMetadata(
+                    name=str(
+                        attrs.get("gen_ai.response.model")
+                        or attrs.get("gen_ai.request.model")
+                    )
                 )
                 if model_operation
                 and (
@@ -203,10 +209,8 @@ class OTelJsonLoader:
                 )
                 else None
             ),
-            tool_calls=tool_calls or None,
-            observation=observation,
+            actions=actions or None,
             metrics=_metrics(attrs) if model_operation else None,
-            llm_call_count=1 if model_operation else 0,
         )
 
 
@@ -378,8 +382,8 @@ def _agent(steps: list[Step]) -> Agent:
         ),
         "unknown",
     )
-    model_name = next((step.model_name for step in steps if step.model_name), None)
-    return Agent(name=name, version=version, model_name=model_name)
+    model = next((step.model for step in steps if step.model), None)
+    return Agent(name=name, version=version, model=model)
 
 
 def _timestamp(start_ns: int) -> str | None:
@@ -408,81 +412,75 @@ def _step_message(
     return _step_name({}, attrs, operation)
 
 
-def _atif_tool_calls(
-    input_messages: tuple[dict[str, Any], ...], attrs: dict[str, Any]
-) -> list[ToolCall]:
-    result = []
-    for message in input_messages:
-        for part in message.get("parts") or []:
-            if not isinstance(part, dict) or part.get("type") != "tool_call":
-                continue
-            raw_arguments = part.get("arguments")
-            arguments = raw_arguments if isinstance(raw_arguments, dict) else {}
-            extra = (
-                {"otel.arguments": raw_arguments}
-                if raw_arguments is not None and not isinstance(raw_arguments, dict)
-                else None
-            )
-            result.append(
-                ToolCall(
-                    tool_call_id=str(part.get("id") or ""),
-                    function_name=str(part.get("name") or ""),
-                    arguments=arguments,
-                    extra=extra,
-                )
-            )
-    if not result and attrs.get(_TOOL_NAME):
-        raw_arguments = _json_or_value(attrs.get(_TOOL_ARGUMENTS))
-        result.append(
-            ToolCall(
-                tool_call_id=str(attrs.get(_TOOL_ID) or ""),
-                function_name=str(attrs[_TOOL_NAME]),
-                arguments=raw_arguments if isinstance(raw_arguments, dict) else {},
-                extra=(
-                    {"otel.arguments": raw_arguments}
-                    if raw_arguments is not None and not isinstance(raw_arguments, dict)
-                    else None
-                ),
-            )
-        )
-    return result
-
-
-def _atif_observation(
-    output_messages: tuple[dict[str, Any], ...], attrs: dict[str, Any]
-) -> Observation | None:
-    results = []
-    for message in output_messages:
-        for part in message.get("parts") or []:
-            if not isinstance(part, dict) or part.get("type") != "tool_call_response":
-                continue
-            content = part.get("response")
-            if content is not None and not isinstance(content, str):
-                content = json.dumps(content, ensure_ascii=False, sort_keys=True)
-            results.append(
-                ObservationResult(
-                    source_call_id=(
-                        str(part["id"]) if part.get("id") is not None else None
-                    ),
-                    content=content,
-                )
-            )
+def _actions(
+    inputs: tuple[dict[str, Any], ...],
+    outputs: tuple[dict[str, Any], ...],
+    attrs: dict[str, Any],
+    step_id: int,
+    status: str,
+) -> list[Action]:
+    calls = [
+        p for m in inputs for p in m.get("parts", []) if p.get("type") == "tool_call"
+    ]
+    results = [
+        p
+        for m in outputs
+        for p in m.get("parts", [])
+        if p.get("type") == "tool_call_response"
+    ]
+    if not calls and attrs.get(_TOOL_NAME):
+        calls = [
+            {
+                "id": attrs.get(_TOOL_ID),
+                "name": attrs[_TOOL_NAME],
+                "arguments": _json_or_value(attrs.get(_TOOL_ARGUMENTS)),
+            }
+        ]
     if not results and _TOOL_RESULT in attrs:
-        content = _json_or_value(attrs[_TOOL_RESULT])
-        if not isinstance(content, str):
-            content = json.dumps(content, ensure_ascii=False, sort_keys=True)
-        results.append(
-            ObservationResult(
-                source_call_id=(
-                    str(attrs[_TOOL_ID]) if attrs.get(_TOOL_ID) is not None else None
-                ),
-                content=content,
+        results = [
+            {"id": attrs.get(_TOOL_ID), "response": _json_or_value(attrs[_TOOL_RESULT])}
+        ]
+    actions = []
+    for index, call in enumerate(calls):
+        if not call.get("name"):
+            continue
+        identity = call.get("id")
+        output = []
+        for result in results:
+            result_id = result.get("id")
+            if identity and result_id:
+                if (
+                    identity != result_id
+                    or sum(c.get("id") == identity for c in calls) != 1
+                ):
+                    continue
+            elif len(calls) != 1 or len(results) != 1:
+                continue
+            value = result.get("response", result.get("content"))
+            if value is not None:
+                output.append(
+                    ContentPart(type="text", text=value)
+                    if isinstance(value, str)
+                    else ContentPart(
+                        type="data",
+                        data=value if isinstance(value, dict) else {"value": value},
+                    )
+                )
+        args = call.get("arguments")
+        actions.append(
+            Action(
+                action_id=f"{step_id}:{index}:{identity or 'tool'}",
+                type="tool",
+                name=call["name"],
+                arguments=args if isinstance(args, dict) else None,
+                output=output or None,
+                errored=True if status == "error" else None,
             )
         )
-    return Observation(results=results) if results else None
+    return actions
 
 
-def _metrics(attrs: dict[str, Any]) -> Metrics | None:
+def _metrics(attrs: dict[str, Any]) -> StepMetrics | None:
     prompt = _token(attrs, "gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens")
     completion = _token(
         attrs, "gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens"
@@ -495,10 +493,12 @@ def _metrics(attrs: dict[str, Any]) -> Metrics | None:
     )
     if prompt is None and completion is None and cached is None:
         return None
-    return Metrics(
-        prompt_tokens=prompt,
-        completion_tokens=completion,
-        cached_tokens=cached,
+    return StepMetrics(
+        input_tokens=prompt,
+        output_tokens=completion,
+        cache_read_tokens=cached
+        if prompt is not None and cached is not None and cached <= prompt
+        else None,
     )
 
 

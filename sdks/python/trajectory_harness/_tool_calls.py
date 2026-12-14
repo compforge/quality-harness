@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Iterator, Sequence
 
-from atif import Step
+from trajectory_harness.atif import Action, Step, Trajectory
 
+from trajectory_harness._steps import is_compact_step
 from trajectory_harness.model import (
+    step_name,
     step_failure,
+    recorded_step_duration_ms,
+    step_start_ms,
     step_input_messages,
     step_operation,
     step_output_messages,
@@ -22,6 +27,51 @@ class ToolCall:
     step: Step
     name: str
     arguments: Any
+    action: Action | None = None
+
+    @property
+    def failed(self) -> bool:
+        if self.action and self.action.failed:
+            return True
+        return step_failure(self.step) is not None or step_status(self.step) == "error"
+
+    @property
+    def output_bytes(self) -> int | None:
+        if self.action and self.action.output is not None:
+            data = [
+                part.model_dump(mode="json", exclude_none=True)
+                for part in self.action.output
+            ]
+        elif self.action is None and step_output_messages(self.step):
+            data = list(step_output_messages(self.step))
+        else:
+            return None
+        return len(
+            json.dumps(
+                data, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ).encode()
+        )
+
+    @property
+    def start_ms(self) -> float:
+        if self.action and self.action.start_time:
+            return datetime.fromisoformat(self.action.start_time).timestamp() * 1000
+        return step_start_ms(self.step)
+
+    @property
+    def duration_ms(self) -> float | None:
+        if self.action and self.action.start_time and self.action.end_time:
+            delta = datetime.fromisoformat(
+                self.action.end_time
+            ) - datetime.fromisoformat(self.action.start_time)
+            return delta.total_seconds() * 1000 if delta.total_seconds() >= 0 else None
+        # An inference duration cannot be charged to each parallel action.
+        if (
+            step_operation(self.step) == "execute_tool"
+            and len(self.step.actions or ()) <= 1
+        ):
+            return recorded_step_duration_ms(self.step)
+        return None
 
     @property
     def signature(self) -> tuple[str, str]:
@@ -44,37 +94,55 @@ class ToolRetryTransition:
 
     @property
     def recovered(self) -> bool:
-        return (
-            step_failure(self.retry.step) is None
-            and step_status(self.retry.step) != "error"
-        )
+        return not self.retry.failed
 
 
 def tool_calls(steps: Sequence[Step]) -> tuple[ToolCall, ...]:
     """Return executed calls when available, otherwise model-requested calls."""
 
-    executed = tuple(step for step in steps if step_operation(step) == "execute_tool")
-    if executed:
-        return tuple(
-            call
-            for step in executed
-            for call in _calls_in_step(step, prefer_input=True)
-        )
+    native = [s for s in steps if not s.original_trajectory_id]
+    selected = [s for s in native if s.actions or step_operation(s) == "execute_tool"]
     return tuple(
-        call for step in steps for call in _calls_in_step(step, prefer_input=False)
+        call
+        for step in selected or native
+        for call in _calls_in_step(step, prefer_input=bool(selected))
     )
+
+
+def tool_call_segments(trajectory: Trajectory) -> Iterator[tuple[ToolCall, ...]]:
+    """Keep repeated action sequences within one recorded interaction."""
+    steps = []
+    for step in trajectory.steps:
+        if (
+            (step.source != "agent" and not step.actions)
+            or step.original_trajectory_id
+            or is_compact_step(step)
+        ):
+            if steps:
+                yield tool_calls(steps)
+                steps = []
+        else:
+            steps.append(step)
+    if steps:
+        yield tool_calls(steps)
 
 
 def tool_names(step: Step) -> tuple[str, ...]:
     return tuple(call.name for call in _calls_in_step(step, prefer_input=True))
 
 
-def has_tool_execution(step: Step) -> bool:
-    """Whether ATIF records an executed call on this step."""
-
-    return step_operation(step) == "execute_tool" or bool(
-        step.tool_calls and step.observation
-    )
+def executions(steps: Sequence[Step]) -> Iterator[ToolCall]:
+    """Yield one sample per execution, retaining the original Step as evidence."""
+    for step in steps:
+        if step.original_trajectory_id:
+            continue
+        explicit = step_operation(step) == "execute_tool"
+        if step.actions:
+            for call in _calls_in_step(step, prefer_input=True):
+                if explicit or (call.action and call.action.observed):
+                    yield call
+        elif explicit:
+            yield ToolCall(step=step, name=step_name(step), arguments=None)
 
 
 def tool_retry_transitions(steps: Sequence[Step]) -> tuple[ToolRetryTransition, ...]:
@@ -83,7 +151,7 @@ def tool_retry_transitions(steps: Sequence[Step]) -> tuple[ToolRetryTransition, 
     calls = tool_calls(steps)
     transitions = []
     for index, failed in enumerate(calls):
-        if step_failure(failed.step) is None and step_status(failed.step) != "error":
+        if not failed.failed:
             continue
         retry = next(
             (
@@ -99,27 +167,12 @@ def tool_retry_transitions(steps: Sequence[Step]) -> tuple[ToolRetryTransition, 
     return tuple(transitions)
 
 
-def tool_output_bytes(step: Step) -> int:
-    """Return the stable UTF-8 JSON size of one step's reported tool output."""
-
-    payload = json.dumps(
-        (
-            step.observation.model_dump(mode="json", exclude_none=True)
-            if step.observation
-            else list(step_output_messages(step))
-        ),
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return len(payload.encode("utf-8"))
-
-
 def _calls_in_step(step: Step, *, prefer_input: bool) -> tuple[ToolCall, ...]:
-    if step.tool_calls:
+    if step.actions:
         return tuple(
-            ToolCall(step=step, name=call.function_name, arguments=call.arguments)
-            for call in step.tool_calls
+            ToolCall(step=step, name=call.name, arguments=call.arguments, action=call)
+            for call in step.actions
+            if call.type in (None, "tool")
         )
     messages = step_input_messages(step) if prefer_input else step_output_messages(step)
     calls = []

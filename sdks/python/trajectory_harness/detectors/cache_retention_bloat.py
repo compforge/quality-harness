@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from trajectory_harness._measurements import measured_result, numeric_measurement
 from trajectory_harness.detect import DetectionResult, DetectorSpec, Finding
 from trajectory_harness.measure import Measurements
-from atif import Trajectory
+from trajectory_harness.smells import CACHE_RETENTION_BLOAT
+from trajectory_harness.atif import Trajectory
 
 MIN_CACHE_HIT_RATIO = 0.8
 MIN_PEAK_INPUT_TOKENS = 16_000
@@ -26,6 +27,7 @@ class CacheRetentionBloatDetector:
         category="cost",
         kind="common",
         owner="trajectory_harness",
+        smells=(CACHE_RETENTION_BLOAT,),
     )
 
     def detect(
@@ -80,7 +82,7 @@ class CacheRetentionBloatDetector:
             explanation=summary,
             findings=(
                 Finding(
-                    code="cache_retention_bloat",
+                    code=CACHE_RETENTION_BLOAT.code,
                     severity="warning",
                     summary=summary,
                     step_ids=tuple(

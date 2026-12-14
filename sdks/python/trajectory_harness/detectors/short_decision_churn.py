@@ -6,12 +6,13 @@ from dataclasses import dataclass
 
 from trajectory_harness.detect import DetectionResult, DetectorSpec, Finding
 from trajectory_harness.measure import Measurements
+from trajectory_harness.smells import SHORT_DECISION_CHURN
 from trajectory_harness.measurers._tokens import (
     MODEL_OPERATIONS,
     OUTPUT_TOKEN_ATTRIBUTES,
     token_count,
 )
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 
 from trajectory_harness.model import step_id, step_operation
 
@@ -32,6 +33,7 @@ class ShortDecisionChurnDetector:
         category="cost",
         kind="common",
         owner="trajectory_harness",
+        smells=(SHORT_DECISION_CHURN,),
     )
 
     def detect(
@@ -41,7 +43,8 @@ class ShortDecisionChurnDetector:
         covered = tuple(
             (step, count)
             for step in trajectory.steps
-            if step_operation(step) in MODEL_OPERATIONS
+            if not step.original_trajectory_id
+            and step_operation(step) in MODEL_OPERATIONS
             if (count := token_count(step, OUTPUT_TOKEN_ATTRIBUTES)) is not None
         )
         if len(covered) < MIN_COVERED_CALLS:
@@ -73,7 +76,7 @@ class ShortDecisionChurnDetector:
             explanation=summary,
             findings=(
                 Finding(
-                    code="short_decision_churn",
+                    code=SHORT_DECISION_CHURN.code,
                     severity="warning",
                     summary=summary,
                     step_ids=tuple(step_id(step) for step in short),

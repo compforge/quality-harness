@@ -1,9 +1,4 @@
-"""ATIF trajectory types and quality-harness extension accessors.
-
-Trajectory and Step are the upstream ``atif`` package models. This module does
-not define a second trajectory schema; it centralizes access to optional,
-namespaced evaluation provenance carried by ATIF's ``extra`` fields.
-"""
+"""ATIF v2 adapter helpers and namespaced execution evidence."""
 
 from __future__ import annotations
 
@@ -11,11 +6,16 @@ from dataclasses import dataclass
 import math
 from typing import Any, Literal, Mapping, Sequence
 
-from atif import Agent, ContentPart, Step, Trajectory
-from spec_case import link, spec
-
-ATIF_SCHEMA_VERSION = "ATIF-v1.8"
-QUALITY_HARNESS_EXTENSION = "quality_harness"
+from trajectory_harness.atif import (
+    Agent,
+    ContentPart,
+    Step,
+    Trajectory,
+    TrajectoryMetadata,
+    QUALITY_HARNESS_EXTENSION,
+    LEDGER_EXTENSION,
+)
+from datetime import datetime
 
 FailureKind = Literal["llm", "tool", "agent", "workflow", "unknown"]
 ExecutionOutcome = Literal["completed", "failed", "timeout", "canceled", "unknown"]
@@ -92,34 +92,6 @@ class ExecutionResult:
         )
 
 
-def trajectory_to_dict(trajectory: Trajectory) -> dict[str, Any]:
-    """Serialize the standard ATIF model without introducing a local shape."""
-
-    require_atif_version(trajectory)
-    return trajectory.to_json_dict()
-
-
-def trajectory_from_dict(value: Mapping[str, Any]) -> Trajectory:
-    """Validate one standard ATIF trajectory document."""
-
-    trajectory = Trajectory.model_validate(value)
-    require_atif_version(trajectory)
-    return trajectory
-
-
-@spec("Accept only ATIF v1.8, including embedded trajectories")
-@link("repo://docs/trajectory.md")
-def require_atif_version(trajectory: Trajectory) -> None:
-    """Enforce the Harness contract beyond the upstream model's version string."""
-    if trajectory.schema_version != ATIF_SCHEMA_VERSION:
-        raise ValueError(
-            f"unsupported ATIF schema {trajectory.schema_version!r}; "
-            f"expected {ATIF_SCHEMA_VERSION!r} in trajectory {trajectory.trajectory_id!r}"
-        )
-    for child in trajectory.subagent_trajectories or ():
-        require_atif_version(child)
-
-
 def require_trajectory_id(trajectory: Trajectory) -> str:
     """Return the ATIF document id required by trajectory_harness datasets."""
 
@@ -131,27 +103,35 @@ def require_trajectory_id(trajectory: Trajectory) -> str:
 def with_recording(
     trajectory: Trajectory, *, recording_id: str, source: str
 ) -> Trajectory:
-    """Attach collection provenance through ATIF's namespaced ``extra`` field."""
+    """Attach collection provenance through ATIF's namespaced ``extensions`` field."""
 
-    extension = dict(_extension(trajectory.extra))
+    extension = dict(_extension(trajectory.trajectory.extensions))
     extension["recording"] = {"id": recording_id, "source": source}
     return trajectory.model_copy(
-        update={"extra": _merge_extension(trajectory.extra, extension)}
+        update={
+            "trajectory": trajectory.trajectory.model_copy(
+                update={
+                    "extensions": _merge_extension(
+                        trajectory.trajectory.extensions, extension
+                    )
+                }
+            )
+        }
     )
 
 
 def trajectory_recording_id(trajectory: Trajectory) -> str:
-    recording = _extension(trajectory.extra).get("recording")
+    recording = _extension(trajectory.trajectory.extensions).get("recording")
     return str(recording.get("id") or "") if isinstance(recording, Mapping) else ""
 
 
 def trajectory_source(trajectory: Trajectory) -> str:
-    recording = _extension(trajectory.extra).get("recording")
+    recording = _extension(trajectory.trajectory.extensions).get("recording")
     return str(recording.get("source") or "") if isinstance(recording, Mapping) else ""
 
 
 def trajectory_metadata(trajectory: Trajectory) -> dict[str, Any]:
-    value = _extension(trajectory.extra).get("metadata")
+    value = _extension(trajectory.trajectory.extensions).get("metadata")
     return dict(value) if isinstance(value, Mapping) else {}
 
 
@@ -159,20 +139,42 @@ def trajectory_generation(trajectory: Trajectory) -> dict[str, str]:
     """Project standard ATIF agent identity plus optional generation versions."""
 
     result = {
-        "agent": trajectory.agent.name,
-        "agent_revision": trajectory.agent.version,
+        "agent": trajectory.trajectory.agent.name,
+        **(
+            {"agent_revision": trajectory.trajectory.agent.version}
+            if trajectory.trajectory.agent.version
+            else {}
+        ),
     }
-    if trajectory.agent.model_name:
-        result["model"] = trajectory.agent.model_name
-    value = _extension(trajectory.extra).get("generation")
+    if trajectory.trajectory.agent.model and trajectory.trajectory.agent.model.name:
+        result["model"] = trajectory.trajectory.agent.model.name
+    value = _extension(trajectory.trajectory.extensions).get("generation")
     if isinstance(value, Mapping):
         result.update({str(key): str(item) for key, item in value.items()})
     return result
 
 
 def trajectory_execution(trajectory: Trajectory) -> ExecutionResult | None:
-    value = _extension(trajectory.extra).get("execution")
-    return ExecutionResult.from_dict(value) if isinstance(value, Mapping) else None
+    value = _extension(trajectory.trajectory.extensions).get("execution")
+    if isinstance(value, Mapping):
+        return ExecutionResult.from_dict(value)
+    status = trajectory.trajectory.status
+    if status in {"completed", "failed", "cancelled"}:
+        error = trajectory.trajectory.error
+        return ExecutionResult(
+            outcome="canceled" if status == "cancelled" else status,
+            failure=_error(error, "agent") if error is not None else None,
+        )
+    return None
+
+
+def _error(error: Mapping[str, Any], kind: FailureKind) -> Failure:
+    return Failure(
+        kind=kind,
+        phase="execution",
+        error_type=str(error.get("code") or "unknown"),
+        message=str(error.get("message") or ""),
+    )
 
 
 def step_id(step: Step) -> str:
@@ -183,10 +185,8 @@ def step_operation(step: Step) -> str:
     value = _step_extension(step).get("operation")
     if value:
         return str(value)
-    if step.source == "agent" and step.llm_call_count != 0:
+    if step.source == "agent":
         return "inference"
-    if step.tool_calls:
-        return "execute_tool"
     return step.source
 
 
@@ -194,9 +194,9 @@ def step_name(step: Step) -> str:
     value = _step_extension(step).get("name")
     if value:
         return str(value)
-    if step.tool_calls:
-        return step.tool_calls[0].function_name
-    return step.model_name or step.source
+    if step.actions:
+        return step.actions[0].name
+    return (step.model.name if step.model else None) or step.source
 
 
 def step_parent_id(step: Step) -> str | None:
@@ -205,15 +205,19 @@ def step_parent_id(step: Step) -> str | None:
 
 
 def step_start_ms(step: Step) -> float:
+    if step.start_time:
+        return datetime.fromisoformat(step.start_time).timestamp() * 1000
     return _number(_step_extension(step).get("start_ms"))
 
 
 def step_duration_ms(step: Step) -> float:
-    return _number(_step_extension(step).get("duration_ms"))
+    return recorded_step_duration_ms(step) or 0
 
 
 def recorded_step_duration_ms(step: Step) -> float | None:
     """Keep missing durations distinct from recorded zero-length intervals."""
+    if step.metrics and step.metrics.duration_ms is not None:
+        return step.metrics.duration_ms
     value = _step_extension(step).get("duration_ms")
     if (
         isinstance(value, (int, float))
@@ -226,12 +230,18 @@ def recorded_step_duration_ms(step: Step) -> float | None:
 
 
 def step_status(step: Step) -> str:
-    return str(_step_extension(step).get("status") or "")
+    if step.error is not None or step.stop_reason == "errored":
+        return "error"
+    return str(_step_extension(step).get("status") or step.stop_reason or "")
 
 
 def step_failure(step: Step) -> Failure | None:
     value = _step_extension(step).get("failure")
-    return Failure.from_dict(value) if isinstance(value, Mapping) else None
+    if isinstance(value, Mapping):
+        return Failure.from_dict(value)
+    if step.error is not None or step.stop_reason == "errored":
+        return _error(step.error or {}, "llm" if step.source == "agent" else "agent")
+    return None
 
 
 def step_attributes(step: Step) -> dict[str, Any]:
@@ -240,7 +250,14 @@ def step_attributes(step: Step) -> dict[str, Any]:
 
 
 def step_input_messages(step: Step) -> tuple[dict[str, Any], ...]:
-    return _message_dicts(_step_extension(step).get("input_messages"))
+    node = (step.extensions or {}).get(LEDGER_EXTENSION, {})
+    request = node.get("request") or {}
+    data = request.get("input")
+    if isinstance(data, Mapping):
+        data = data.get("messages")
+    return _message_dicts(data) or _message_dicts(
+        _step_extension(step).get("input_messages")
+    )
 
 
 def step_output_messages(step: Step) -> tuple[dict[str, Any], ...]:
@@ -274,12 +291,17 @@ def make_atif_trajectory(
         for index, step in enumerate(steps, start=1)
     ]
     return Trajectory(
-        schema_version=ATIF_SCHEMA_VERSION,
         trajectory_id=trajectory_id,
         session_id=trajectory_id,
-        agent=agent or Agent(name="unknown", version="unknown"),
+        trajectory=TrajectoryMetadata(
+            agent=agent or Agent(name="unknown"),
+            step_count=len(normalized_steps),
+            first_step_id=1 if normalized_steps else None,
+            trajectory_depth=0,
+            ancestor_trajectory_ids=[],
+            extensions={QUALITY_HARNESS_EXTENSION: extension} if extension else None,
+        ),
         steps=normalized_steps,
-        extra={QUALITY_HARNESS_EXTENSION: extension} if extension else None,
     )
 
 
@@ -320,7 +342,7 @@ def make_atif_step(
         extension["output_messages"] = list(output_messages)
     if attributes:
         extension["attributes"] = dict(attributes)
-    extra = dict(standard_fields.pop("extra", {}) or {})
+    extra = dict(standard_fields.pop("extensions", {}) or {})
     extra[QUALITY_HARNESS_EXTENSION] = extension
     try:
         atif_step_id = int(step_id)
@@ -329,8 +351,14 @@ def make_atif_step(
     return Step(
         step_id=max(1, atif_step_id),
         source=source,
-        message=message,
-        extra=extra,
+        content=(
+            [ContentPart(type="text", text=message)]
+            if isinstance(message, str)
+            else message
+        )
+        if message
+        else None,
+        extensions=extra,
         **standard_fields,
     )
 
@@ -343,7 +371,7 @@ def _extension(extra: Mapping[str, Any] | None) -> Mapping[str, Any]:
 
 
 def _step_extension(step: Step) -> Mapping[str, Any]:
-    return _extension(step.extra)
+    return _extension(step.extensions)
 
 
 def _merge_extension(

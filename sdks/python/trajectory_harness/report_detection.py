@@ -18,7 +18,7 @@ def detector_catalog_section(runs: Sequence[TrajectoryAnalysisRun]) -> Section:
     for run in runs:
         for spec in run.detector_specs:
             specs[spec.detector_id] = spec
-    return Section(
+    catalog = Section(
         heading="Detector catalog",
         blocks=[
             Table(
@@ -47,6 +47,37 @@ def detector_catalog_section(runs: Sequence[TrajectoryAnalysisRun]) -> Section:
         ],
     )
 
+    patterns = [
+        [
+            run.run_id,
+            run.dataset_id,
+            spec.detector_id,
+            smell.code,
+            smell.kind,
+            smell.description,
+            " / ".join(smell.counterexamples) or "—",
+        ]
+        for run in runs
+        for spec in run.detector_specs
+        for smell in spec.smells
+    ]
+    if patterns:
+        catalog.blocks.append(
+            Table(
+                columns=[
+                    "Run",
+                    "Dataset",
+                    "Detector",
+                    "Smell code",
+                    "Kind",
+                    "Pattern",
+                    "Counterexamples",
+                ],
+                rows=patterns,
+            )
+        )
+    return catalog
+
 
 def detection_evidence_section(runs: Sequence[TrajectoryAnalysisRun]) -> Section:
     rows = []
@@ -57,6 +88,7 @@ def detection_evidence_section(runs: Sequence[TrajectoryAnalysisRun]) -> Section
                 for finding in findings:
                     rows.append(
                         [
+                            run.run_id,
                             run.dataset_id,
                             require_trajectory_id(item.trajectory),
                             trajectory_recording_id(item.trajectory) or "—",
@@ -78,6 +110,7 @@ def detection_evidence_section(runs: Sequence[TrajectoryAnalysisRun]) -> Section
         blocks=[
             Table(
                 columns=[
+                    "Run",
                     "Dataset",
                     "Trajectory",
                     "Recording",
@@ -86,7 +119,7 @@ def detection_evidence_section(runs: Sequence[TrajectoryAnalysisRun]) -> Section
                     "Category",
                     "Detector",
                     "Status",
-                    "Finding",
+                    "Finding code",
                     "Severity",
                     "Summary",
                     "Steps",

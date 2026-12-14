@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from atif import Step, Trajectory
+from trajectory_harness.atif import Step, Trajectory
 
 from trajectory_harness._steps import is_compact_step
 from trajectory_harness.measure import MeasurementResult, MeasurementSpec, MeasurerSpec
@@ -16,7 +16,6 @@ from trajectory_harness.measurers._tokens import (
 from trajectory_harness.model import (
     step_id,
     step_operation,
-    step_start_ms,
 )
 
 _DISTRIBUTION_AGGREGATIONS = ("sum", "mean", "p50", "p95")
@@ -117,11 +116,7 @@ class ContextUsageMeasurer:
 
     def measure(self, trajectory: Trajectory) -> MeasurementResult:
         ordered = tuple(
-            step
-            for _, step in sorted(
-                enumerate(trajectory.steps),
-                key=lambda item: (step_start_ms(item[1]), item[0]),
-            )
+            step for step in trajectory.steps if not step.original_trajectory_id
         )
         model_calls = tuple(
             step for step in ordered if step_operation(step) in MODEL_OPERATIONS

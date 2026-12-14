@@ -8,7 +8,7 @@ from typing import Any, Literal, Sequence
 
 from trajectory_harness.dataset import TrajectoryDataset
 from trajectory_harness.loaders.base import TrajectoryLoader
-from atif import Trajectory
+from trajectory_harness.atif import Trajectory
 
 from trajectory_harness.model import with_recording
 from trajectory_harness.source import RecordingQuery, RecordingRef, RecordingSource
