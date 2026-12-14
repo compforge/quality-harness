@@ -63,9 +63,24 @@ def test_cycles_include_each_round_and_preserve_arguments():
     assert not run.evaluations
 
 
+@pytest.mark.parametrize("width", range(3, 9))
+def test_two_complete_cycles_match_up_to_eight_steps(width):
+    cycle = "abcdefgh"[:width]
+    path = trajectory(*(batch(name) for name in cycle * 2))
+    [finding] = ToolCallLoopDetector().detect(path).findings
+    assert finding.step_ids == tuple(str(i) for i in range(1, 2 * width + 1))
+
+
+def test_partial_cycle_is_excluded_from_evidence():
+    path = trajectory(*(batch(name) for name in "abcabcab"))
+    [finding] = ToolCallLoopDetector().detect(path).findings
+    assert finding.step_ids == ("1", "2", "3", "4", "5", "6")
+
+
 @pytest.mark.parametrize(
     "steps",
     [
+        [batch(name) for name in "abcdefghi" * 2],
         [batch("a", "b", "a", "b")],
         [batch("a"), batch("a")],
         [batch("a"), batch("b"), batch("a"), batch("c")],
@@ -93,6 +108,7 @@ def test_tool_loop_needs_calls():
 @case("text_repetition", "Report step references without reproducing message contents")
 @link("repo://docs/trajectory.md")
 def test_repetition_is_scoped_to_one_generated_text_part():
+    reasoning_fragment = "verify again."
     repeated = "rerun parser\nrerun parser   rerun parser"
     t = trajectory(
         step(step_id=1, source="user", message=repeated),
@@ -101,7 +117,9 @@ def test_repetition_is_scoped_to_one_generated_text_part():
         step(
             step_id=4,
             message=[
-                ContentPart(type="reasoning", reasoning={"text": "verify again. " * 3})
+                ContentPart(
+                    type="reasoning", reasoning={"text": (reasoning_fragment + " ") * 3}
+                )
             ],
         ),
         step(step_id=5, message="check once. " * 2),
@@ -113,7 +131,7 @@ def test_repetition_is_scoped_to_one_generated_text_part():
     assert result.findings[0].code == "text_repetition"
     assert result.findings[0].step_ids == ("2", "3", "4")
     assert "rerun parser" not in str(result.to_dict())
-    assert "evaluate again" not in str(result.to_dict())
+    assert reasoning_fragment not in str(result.to_dict())
 
 
 def test_copied_context_and_tool_results_are_not_generated_output():
