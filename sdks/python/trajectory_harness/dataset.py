@@ -5,14 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from atif import Trajectory
-
-from trajectory_harness.model import (
-    require_atif_version,
+from trajectory_harness.observation.atif import Trajectory
+from trajectory_harness.observation.loaders.atif_json import (
+    decode_documents,
+    encode_documents,
+)
+from trajectory_harness.observation.model import (
     require_trajectory_id,
-    trajectory_from_dict,
     trajectory_recording_id,
-    trajectory_to_dict,
 )
 
 
@@ -73,7 +73,6 @@ class TrajectoryDataset:
 
         trajectories: dict[str, str] = {}
         for trajectory in self.trajectories:
-            require_atif_version(trajectory)
             trajectory_id = require_trajectory_id(trajectory)
             if trajectory_id in trajectories:
                 raise ValueError(f"duplicate trajectory_id {trajectory_id!r}")
@@ -106,21 +105,35 @@ class TrajectoryDataset:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            **self.manifest(),
+            "atif_documents": encode_documents(self.trajectories),
+        }
+
+    def manifest(self) -> dict[str, Any]:
+        return {
             "dataset_id": self.dataset_id,
+            "trajectory_ids": list(self.trajectory_by_id),
             "version": self.version,
-            "trajectories": [trajectory_to_dict(item) for item in self.trajectories],
             "annotations": [item.to_dict() for item in self.annotations],
             "metadata": dict(self.metadata),
         }
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> TrajectoryDataset:
+        return cls.from_manifest(value, decode_documents(value["atif_documents"]))
+
+    @classmethod
+    def from_manifest(
+        cls, value: dict[str, Any], paths: list[Trajectory]
+    ) -> TrajectoryDataset:
+        by_id = {p.trajectory_id: p for p in paths}
+        ids = value["trajectory_ids"]
+        if len(by_id) != len(paths) or set(ids) != set(by_id):
+            raise ValueError("trajectory index does not match ATIF documents")
         return cls(
             dataset_id=str(value["dataset_id"]),
             version=str(value.get("version") or ""),
-            trajectories=tuple(
-                trajectory_from_dict(item) for item in value.get("trajectories", ())
-            ),
+            trajectories=tuple(by_id[key] for key in ids),
             annotations=tuple(
                 TrajectoryAnnotation.from_dict(item)
                 for item in value.get("annotations", ())

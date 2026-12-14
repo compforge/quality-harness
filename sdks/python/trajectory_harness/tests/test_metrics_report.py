@@ -2,20 +2,22 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from trajectory_harness import (
+from trajectory_harness import TrajectoryAnalysisRun
+from trajectory_harness.evaluation import evaluate
+from trajectory_harness.evaluation.evaluators import ExecutionSuccessEvaluator
+from trajectory_harness.observation import (
     ExecutionResult,
-    ExecutionSuccessVerifier,
     Failure,
     Metric,
-    TrajectoryAnalysisRun,
     aggregate_metrics,
-    verify,
-    render_report_html,
 )
-from trajectory_harness.model import (
+from trajectory_harness.observation.model import (
     make_atif_step as Step,
+)
+from trajectory_harness.observation.model import (
     make_atif_trajectory as Trajectory,
 )
+from trajectory_harness.report import build_report, render_report_html
 
 
 def _run(run_id: str, day: int, success: bool) -> TrajectoryAnalysisRun:
@@ -47,7 +49,7 @@ def _run(run_id: str, day: int, success: bool) -> TrajectoryAnalysisRun:
             failure=failure,
         ),
     )
-    verifier = ExecutionSuccessVerifier()
+    evaluator = ExecutionSuccessEvaluator()
     return TrajectoryAnalysisRun(
         run_id=run_id,
         created_at=datetime(2026, 8, day, tzinfo=timezone.utc),
@@ -55,28 +57,28 @@ def _run(run_id: str, day: int, success: bool) -> TrajectoryAnalysisRun:
         dataset_version="",
         trajectory_ids=(trajectory.trajectory_id,),
         trajectory_targets=((trajectory.trajectory_id, "review1"),),
-        verifications=(
-            verify(
+        evaluations=(
+            evaluate(
                 trajectory,
-                [verifier],
+                [evaluator],
                 target="review1",
                 category="effect",
             ),
         ),
-        verifier_specs=(verifier.spec,),
+        evaluator_specs=(evaluator.spec,),
         annotation_count=1,
     )
 
 
-def test_aggregate_metrics_combines_execution_failure_and_verification():
+def test_aggregate_metrics_combines_execution_failure_and_evaluation():
     metrics = aggregate_metrics(_run("run-2", 2, False))
     by_name = {metric.qualified_name: metric.value for metric in metrics}
 
     assert by_name["execution.timeout.rate{target=review1}"] == 1
     assert (
         by_name[
-            "verification.pass.rate{target=review1,category=effect,"
-            "verifier_id=execution_success}"
+            "evaluation.pass.rate{target=review1,category=effect,"
+            "evaluator_id=execution_success}"
         ]
         == 0
     )
@@ -118,3 +120,22 @@ def test_html_counts_runs_and_exposes_target_dimension():
     assert "Runs:</b> 1" in html
     assert "target=review1" in html
     assert '"type": "time"' not in html
+
+
+def test_evaluation_trend_uses_only_its_own_points_across_runs():
+    baseline = _run("baseline", 1, True)
+    candidate = _run("candidate", 3, False)
+    report = build_report([candidate, baseline])
+    trends = next(
+        section for section in report.sections if section.heading == "Metric trends"
+    )
+    chart = next(
+        block
+        for block in trends.blocks
+        if block.title.startswith("evaluation.pass.rate")
+    )
+    [series] = chart.series
+    assert series.points == [
+        (baseline.created_at.isoformat(), 1),
+        (candidate.created_at.isoformat(), 0),
+    ]

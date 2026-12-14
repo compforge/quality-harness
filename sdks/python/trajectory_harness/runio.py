@@ -4,20 +4,21 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from trajectory_harness.build import DatasetBuildResult, DatasetBuildSummary
 from trajectory_harness.dataset import TrajectoryDataset
-from trajectory_harness.detect import DetectorSpec, TrajectoryDetection
-from trajectory_harness.verify import VerifierSpec, TrajectoryVerification
-from trajectory_harness.measure import MeasurerSpec, TrajectoryMeasurement
-from trajectory_harness.metrics import Metric, TrajectoryAnalysisRun
-from atif import Trajectory
+from trajectory_harness.observation.atif import Trajectory
+from trajectory_harness.observation.loaders.atif_json import (
+    atif_lines,
+    documents,
+    read_atif,
+)
+from trajectory_harness.run import TrajectoryAnalysisRun
 
-DATASET_SCHEMA = 4
-RUN_SCHEMA = 5
+DATASET_SCHEMA = 5
+RUN_SCHEMA = 6
 DATASET_FILE = "dataset.json"
 RUN_FILE = "run.json"
 
@@ -46,7 +47,7 @@ class TrajectoryRunArtifact:
             item.trajectory.trajectory_id
             for item in (
                 *self.run.detections,
-                *self.run.verifications,
+                *self.run.evaluations,
                 *self.run.measurements,
             )
         }
@@ -80,11 +81,20 @@ def write_dataset_artifact(directory: str | Path, build: DatasetBuildResult) -> 
 
     target_dir = Path(directory)
     target_dir.mkdir(parents=True, exist_ok=True)
+    files = []
+    for index, paths in enumerate(documents(build.dataset.trajectories)):
+        name = f"trajectories-{index}.atif.jsonl"
+        with (target_dir / name).open("w", encoding="utf-8") as output:
+            output.writelines(atif_lines(paths))
+        files.append(name)
     return _write_json(
         target_dir / DATASET_FILE,
         {
             "schema": DATASET_SCHEMA,
-            "dataset": build.dataset.to_dict(),
+            "dataset": {
+                **build.dataset.manifest(),
+                "trajectory_files": files,
+            },
             "build": build.summary.to_dict(),
         },
     )
@@ -101,7 +111,14 @@ def load_dataset_artifact(directory: str | Path) -> DatasetBuildResult:
             "unsupported trajectory dataset schema "
             f"{dataset_value.get('schema')!r}; expected {DATASET_SCHEMA}"
         )
-    dataset = TrajectoryDataset.from_dict(dataset_value["dataset"])
+    manifest = dataset_value["dataset"]
+    paths = []
+    for index, name in enumerate(manifest["trajectory_files"]):
+        if name != f"trajectories-{index}.atif.jsonl":
+            raise ValueError("invalid trajectory file reference")
+        with (Path(directory) / name).open(encoding="utf-8") as stream:
+            paths.extend(read_atif(stream))
+    dataset = TrajectoryDataset.from_manifest(manifest, paths)
     return DatasetBuildResult(
         dataset=dataset,
         summary=DatasetBuildSummary.from_dict(dataset_value.get("build") or {}),
@@ -109,7 +126,7 @@ def load_dataset_artifact(directory: str | Path) -> DatasetBuildResult:
 
 
 def load_run_artifact(run_dir: str | Path) -> TrajectoryRunArtifact:
-    """Load one run without touching a Source, Loader, Verifier, or Measurer."""
+    """Load one run without touching a Source, Loader, Evaluator, or Measurer."""
 
     directory = Path(run_dir)
     build = load_dataset_artifact(directory)
@@ -120,24 +137,7 @@ def load_run_artifact(run_dir: str | Path) -> TrajectoryRunArtifact:
 
 
 def _run_to_dict(run: TrajectoryAnalysisRun) -> dict[str, Any]:
-    return {
-        "schema": RUN_SCHEMA,
-        "run_id": run.run_id,
-        "created_at": run.created_at.isoformat(),
-        "dataset_id": run.dataset_id,
-        "dataset_version": run.dataset_version,
-        "trajectory_ids": list(run.trajectory_ids),
-        "trajectory_targets": dict(run.trajectory_targets),
-        "detections": [item.to_dict() for item in run.detections],
-        "detector_specs": [item.to_dict() for item in run.detector_specs],
-        "verifications": [item.to_dict() for item in run.verifications],
-        "verifier_specs": [item.to_dict() for item in run.verifier_specs],
-        "measurements": [item.to_dict() for item in run.measurements],
-        "measurer_specs": [item.to_dict() for item in run.measurer_specs],
-        "annotation_count": run.annotation_count,
-        "metrics": [item.to_dict() for item in run.metrics],
-        "metadata": dict(run.metadata),
-    }
+    return {"schema": RUN_SCHEMA, **run.worksheet()}
 
 
 def _run_from_dict(
@@ -148,57 +148,7 @@ def _run_from_dict(
             f"unsupported trajectory run schema {value.get('schema')!r}; "
             f"expected {RUN_SCHEMA}"
         )
-    run_id = str(value["run_id"])
-    created_at = datetime.fromisoformat(str(value["created_at"]))
-    targets = value.get("trajectory_targets") or {}
-
-    def trajectory_for(item: dict[str, Any]) -> Trajectory:
-        trajectory_id = str(item["trajectory_id"])
-        try:
-            return trajectories[trajectory_id]
-        except KeyError as error:
-            raise ValueError(
-                f"run item references unknown trajectory {trajectory_id!r}"
-            ) from error
-
-    return TrajectoryAnalysisRun(
-        run_id=run_id,
-        created_at=created_at,
-        dataset_id=str(value["dataset_id"]),
-        dataset_version=str(value.get("dataset_version") or ""),
-        trajectory_ids=tuple(str(item) for item in value.get("trajectory_ids", ())),
-        trajectory_targets=tuple(
-            (str(key), str(item)) for key, item in targets.items()
-        ),
-        detections=tuple(
-            TrajectoryDetection.from_dict(item, trajectory=trajectory_for(item))
-            for item in value.get("detections", ())
-        ),
-        detector_specs=tuple(
-            DetectorSpec.from_dict(item) for item in value.get("detector_specs", ())
-        ),
-        verifications=tuple(
-            TrajectoryVerification.from_dict(item, trajectory=trajectory_for(item))
-            for item in value.get("verifications", ())
-        ),
-        verifier_specs=tuple(
-            VerifierSpec.from_dict(item) for item in value.get("verifier_specs", ())
-        ),
-        measurements=tuple(
-            TrajectoryMeasurement.from_dict(item, trajectory=trajectory_for(item))
-            for item in value.get("measurements", ())
-        ),
-        measurer_specs=tuple(
-            MeasurerSpec.from_dict(item) for item in value.get("measurer_specs", ())
-        ),
-        annotation_count=(
-            int(value["annotation_count"])
-            if value.get("annotation_count") is not None
-            else None
-        ),
-        metrics=tuple(Metric.from_dict(item) for item in value.get("metrics", ())),
-        metadata=dict(value.get("metadata") or {}),
-    )
+    return TrajectoryAnalysisRun.from_worksheet(value, trajectories)
 
 
 def _write_json(path: Path, value: dict[str, Any]) -> Path:

@@ -2,25 +2,30 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from trajectory_harness import (
-    ContextUsageMeasurer,
+from trajectory_harness import TrajectoryAnalysisRun
+from trajectory_harness.observation import (
+    ATIFJsonLoader,
     Failure,
     Metric,
-    MetricSelector,
-    ParetoSpec,
+    atif_lines,
+    measure,
+)
+from trajectory_harness.observation.detectors import (
     PostCompactRefetchDetector,
     RetryLoopDetector,
+)
+from trajectory_harness.observation.measurers import (
+    ContextUsageMeasurer,
     ToolUsageMeasurer,
-    TrajectoryAnalysisRun,
-    measure,
-    render_report_html,
 )
-from trajectory_harness.model import (
+from trajectory_harness.observation.model import (
     make_atif_step as Step,
-    make_atif_trajectory as Trajectory,
-    trajectory_from_dict,
-    trajectory_to_dict,
 )
+from trajectory_harness.observation.model import (
+    make_atif_trajectory as Trajectory,
+)
+from trajectory_harness.report import render_report_html
+from trajectory_harness.verification import MetricSelector, ParetoSpec
 
 
 def _tool_message(name: str, arguments: dict) -> dict:
@@ -90,7 +95,7 @@ def test_generation_provenance_roundtrips_and_is_reported():
         },
     )
 
-    assert trajectory_from_dict(trajectory_to_dict(trajectory)) == trajectory
+    assert ATIFJsonLoader().loads("".join(atif_lines([trajectory])))[0] == trajectory
 
     html = render_report_html(
         [
@@ -267,7 +272,7 @@ def _metric(
 def _pareto_run(run_id: str, effect: float, cost: float) -> TrajectoryAnalysisRun:
     dimensions = (
         ("category", "effect"),
-        ("verifier_id", "domain_effect"),
+        ("evaluator_id", "domain_effect"),
     )
     cost_dimensions = (
         ("category", "cost"),
@@ -275,7 +280,7 @@ def _pareto_run(run_id: str, effect: float, cost: float) -> TrajectoryAnalysisRu
         ("measurement", "total_tokens"),
     )
     metrics = (
-        _metric(run_id, "verification.pass", effect, "rate", dimensions),
+        _metric(run_id, "evaluation.pass", effect, "rate", dimensions),
         _metric(run_id, "measurement.value", cost, "mean", cost_dimensions),
         _metric(run_id, "execution.completion", 1.0, "rate"),
         _metric(run_id, "execution.duration_ms", 50.0, "p95"),
@@ -293,12 +298,12 @@ def _pareto_run(run_id: str, effect: float, cost: float) -> TrajectoryAnalysisRu
 def test_report_builds_explicit_effect_cost_pareto_comparison():
     pareto = ParetoSpec(
         effect=MetricSelector(
-            name="verification.pass",
+            name="evaluation.pass",
             aggregation="rate",
             objective="maximize",
             dimensions=(
                 ("category", "effect"),
-                ("verifier_id", "domain_effect"),
+                ("evaluator_id", "domain_effect"),
             ),
         ),
         cost=MetricSelector(

@@ -86,5 +86,5 @@ Dataset build、Observation production 和 Evaluation 融合在一个带 cell st
 
 - [Canonical Case](case.md)：Case / variant、Outcome 与离线复判。
 - [Trace](trace.md)：Node、trace 和 corpus 的分析粒度。
-- [Trajectory](trajectory.md#3-评估)：Detector / Verifier 与 cost / effect 维度。
+- [Trajectory](trajectory.md#3-评估)：Detector / Evaluator 与 cost / effect 维度。
 - [Perf](../spec/perf-contract.md)：请求和窗口事实、独立 Judge 与指标归约。

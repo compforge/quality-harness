@@ -34,6 +34,6 @@ projection contract and catalog versions; increment a Measurer's version when
 its calculation changes. Combine that fingerprint with recording content hashes
 for cache identity. Cache writes must verify their inputs remained unchanged.
 
-This initial Go module does not implement Python's Detector, Verifier, context,
+This initial Go module does not implement Python's Detector, Evaluator, context,
 retry, or report-generation features. Go SDK tests and the Python trajectory
 conformance test consume `conformance/trajectory/session-measurements.json`.

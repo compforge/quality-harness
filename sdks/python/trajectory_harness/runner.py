@@ -1,4 +1,4 @@
-"""Detect, verify, and measure one fixed trajectory dataset."""
+"""Measure and detect observations, then evaluate one fixed dataset."""
 
 from __future__ import annotations
 
@@ -7,13 +7,13 @@ from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
 from trajectory_harness.dataset import TrajectoryDataset
-from trajectory_harness.detect import Detector, DetectorSpec, detect
-from trajectory_harness.verify import Verifier, VerifierSpec, verify
-from trajectory_harness.measure import Measurer, MeasurerSpec, measure
-from trajectory_harness.metrics import TrajectoryAnalysisRun, aggregate_metrics
-from atif import Trajectory
-
-from trajectory_harness.model import AnalysisCategory
+from trajectory_harness.evaluation.evaluator import Evaluator, EvaluatorSpec, evaluate
+from trajectory_harness.observation.atif import Trajectory
+from trajectory_harness.observation.detector import Detector, DetectorSpec, detect
+from trajectory_harness.observation.measurer import Measurer, MeasurerSpec, measure
+from trajectory_harness.observation.metrics import aggregate_metrics
+from trajectory_harness.observation.model import AnalysisCategory
+from trajectory_harness.run import TrajectoryAnalysisRun
 
 
 class TrajectoryAnalysisRunner:
@@ -23,11 +23,11 @@ class TrajectoryAnalysisRunner:
         self,
         *,
         detectors: Sequence[Detector] = (),
-        verifiers: Sequence[Verifier] = (),
+        evaluators: Sequence[Evaluator] = (),
         measurers: Sequence[Measurer] = (),
     ) -> None:
         self.detectors = tuple(detectors)
-        self.verifiers = tuple(verifiers)
+        self.evaluators = tuple(evaluators)
         self.measurers = tuple(measurers)
 
     def target_for(self, trajectory: Trajectory, dataset: TrajectoryDataset) -> str:
@@ -40,10 +40,10 @@ class TrajectoryAnalysisRunner:
     ) -> Sequence[Detector]:
         return self.detectors
 
-    def verifiers_for(
+    def evaluators_for(
         self, target: str, dataset: TrajectoryDataset
-    ) -> Sequence[Verifier]:
-        return self.verifiers
+    ) -> Sequence[Evaluator]:
+        return self.evaluators
 
     def measurers_for(
         self, target: str, dataset: TrajectoryDataset
@@ -69,17 +69,17 @@ class TrajectoryAnalysisRunner:
             for trajectory in dataset.trajectories
         )
         detections = []
-        verifications = []
+        evaluations = []
         measurements = []
         selected_detectors = []
-        selected_verifiers = []
+        selected_evaluators = []
         selected_measurers = []
         for trajectory, (_, target) in zip(dataset.trajectories, targets):
             detectors = tuple(self.detectors_for(target, dataset))
-            verifiers = tuple(self.verifiers_for(target, dataset))
+            evaluators = tuple(self.evaluators_for(target, dataset))
             measurers = tuple(self.measurers_for(target, dataset))
             selected_detectors.extend(detectors)
-            selected_verifiers.extend(verifiers)
+            selected_evaluators.extend(evaluators)
             selected_measurers.extend(measurers)
             trajectory_measurements = []
             for category, items in _measurers_by_category(measurers):
@@ -105,9 +105,9 @@ class TrajectoryAnalysisRunner:
                         category=category,
                     )
                 )
-            for category, items in _verifiers_by_category(verifiers):
-                verifications.append(
-                    verify(
+            for category, items in _evaluators_by_category(evaluators):
+                evaluations.append(
+                    evaluate(
                         trajectory,
                         items,
                         measurements=measurement_input,
@@ -124,8 +124,8 @@ class TrajectoryAnalysisRunner:
             trajectory_targets=targets,
             detections=tuple(detections),
             detector_specs=_detector_specs(selected_detectors),
-            verifications=tuple(verifications),
-            verifier_specs=_verifier_specs(selected_verifiers),
+            evaluations=tuple(evaluations),
+            evaluator_specs=_evaluator_specs(selected_evaluators),
             measurements=tuple(measurements),
             measurer_specs=_measurer_specs(selected_measurers),
             annotation_count=_annotation_count(dataset, dataset.trajectories),
@@ -149,12 +149,17 @@ def _annotation_count(
     )
 
 
-def _verifier_specs(verifiers: Sequence[Verifier]) -> tuple[VerifierSpec, ...]:
-    return tuple({item.spec.verifier_id: item.spec for item in verifiers}.values())
+def _evaluator_specs(evaluators: Sequence[Evaluator]) -> tuple[EvaluatorSpec, ...]:
+    return tuple({item.spec.evaluator_id: item.spec for item in evaluators}.values())
 
 
 def _detector_specs(detectors: Sequence[Detector]) -> tuple[DetectorSpec, ...]:
-    return tuple({item.spec.detector_id: item.spec for item in detectors}.values())
+    specs: dict[str, DetectorSpec] = {}
+    for detector in detectors:
+        spec = detector.spec
+        if specs.setdefault(spec.detector_id, spec) != spec:
+            raise ValueError(f"conflicting detector specs for {spec.detector_id!r}")
+    return tuple(specs.values())
 
 
 def _measurer_specs(measurers: Sequence[Measurer]) -> tuple[MeasurerSpec, ...]:
@@ -172,12 +177,12 @@ def _detectors_by_category(
     )
 
 
-def _verifiers_by_category(
-    verifiers: Sequence[Verifier],
-) -> tuple[tuple[AnalysisCategory, tuple[Verifier, ...]], ...]:
-    categories: dict[AnalysisCategory, list[Verifier]] = {}
-    for verifier in verifiers:
-        categories.setdefault(verifier.spec.category, []).append(verifier)
+def _evaluators_by_category(
+    evaluators: Sequence[Evaluator],
+) -> tuple[tuple[AnalysisCategory, tuple[Evaluator, ...]], ...]:
+    categories: dict[AnalysisCategory, list[Evaluator]] = {}
+    for evaluator in evaluators:
+        categories.setdefault(evaluator.spec.category, []).append(evaluator)
     return tuple(
         (category, tuple(items)) for category, items in sorted(categories.items())
     )
