@@ -39,9 +39,8 @@ inspect that evidence. Rendering does not evaluate or modify the source trajecto
 ## Dependencies and ownership
 
 TypeScript uses the public `@compforge/agent-observation@0.1.0` model/renderer and
-`@compforge/agent-common@0.1.1`. Python imports `agent_ledger.observation` from the immutable merged
-Agent Ledger Git revision pinned in `pyproject.toml` and `uv.lock`. The PyPI distribution named
-`agent-ledger` belongs to another project. No Ledger Store or Action/Attempt ingestion is needed.
+`@compforge/agent-common@0.1.1`. Python imports `agent_ledger.observation` from the
+`compforge-agent-ledger` distribution. No Ledger Store or Action/Attempt ingestion is needed.
 
 Source adapters own attribution and mapping. Observation owns the common read model and rendering.
 A Session can span several runs and inputs. A business Unit or a Run alone does not establish an
