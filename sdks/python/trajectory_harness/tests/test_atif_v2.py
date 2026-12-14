@@ -6,14 +6,10 @@ from pathlib import Path
 import pytest
 from spec_case import case, link
 
-from trajectory_harness import (
-    ATIFJsonLoader,
-    TrajectoryDataset,
-    atif_lines,
-    session_views,
-)
+from trajectory_harness import TrajectoryDataset
 from trajectory_harness.build import DatasetBuildResult, DatasetBuildSummary
-from trajectory_harness.runio import write_dataset_artifact, load_dataset_artifact
+from trajectory_harness.observation import ATIFJsonLoader, atif_lines, session_views
+from trajectory_harness.runio import load_dataset_artifact, write_dataset_artifact
 
 
 def document(*rows):
@@ -212,8 +208,8 @@ def test_manifest_is_a_preview_of_the_body():
         ATIFJsonLoader().loads(document(meta, trajectory(status="completed")))
 
 
-def test_unknown_ledger_outcome_cannot_pass_tool_verification():
-    from trajectory_harness import ToolSuccessVerifier
+def test_unknown_ledger_outcome_cannot_pass_tool_evaluation():
+    from trajectory_harness.evaluation.evaluators import ToolSuccessEvaluator
 
     action = {
         "action_id": "a",
@@ -230,12 +226,15 @@ def test_unknown_ledger_outcome_cannot_pass_tool_verification():
     path = ATIFJsonLoader().loads(
         document(META, trajectory(), step(1, actions=[action]))
     )[0]
-    assert ToolSuccessVerifier().verify(path).status == "not_applicable"
+    assert ToolSuccessEvaluator().evaluate(path).status == "not_applicable"
     assert session_views([path])[0].nodes[-1].status == "outcome_unknown"
 
 
 def test_action_duration_and_retries_are_independent_of_inference_time():
-    from trajectory_harness import ToolUsageMeasurer, RetryUsageMeasurer
+    from trajectory_harness.observation.measurers import (
+        RetryUsageMeasurer,
+        ToolUsageMeasurer,
+    )
 
     first = {
         "action_id": "a",

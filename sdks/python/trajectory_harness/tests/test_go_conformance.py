@@ -4,15 +4,13 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from trajectory_harness import (
-    Failure,
+from trajectory_harness import TrajectoryAnalysisRunner, TrajectoryDataset
+from trajectory_harness.observation import Failure, measurement_views
+from trajectory_harness.observation.measurers import (
     ModelUsageMeasurer,
     ToolUsageMeasurer,
-    TrajectoryAnalysisRunner,
-    TrajectoryDataset,
-    measurement_views,
 )
-from trajectory_harness.model import make_atif_step, make_atif_trajectory
+from trajectory_harness.observation.model import make_atif_step, make_atif_trajectory
 
 
 def test_go_python_session_measurement_conformance():

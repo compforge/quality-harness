@@ -1,4 +1,4 @@
-from trajectory_harness import llm_failure, llm_timeout
+from trajectory_harness.observation import llm_failure, llm_timeout
 
 
 def test_llm_failure_uses_common_dimensions():

@@ -4,14 +4,14 @@ from datetime import UTC, datetime
 
 import pytest
 
-from trajectory_harness import (
+from trajectory_harness.observation import (
     OTelJsonLoader,
     Recording,
     RecordingQuery,
     RecordingRef,
     RecordingSource,
 )
-from trajectory_harness.model import trajectory_source
+from trajectory_harness.observation.model import trajectory_source
 
 
 class MemorySource:

@@ -9,23 +9,31 @@ import pytest
 from spec_case import case, link
 
 from trajectory_harness import (
-    MeasurementResult,
-    MeasurementSpec,
-    MeasurerSpec,
-    ModelUsageMeasurer,
-    ToolUsageMeasurer,
     TrajectoryAnalysisRunner,
     TrajectoryDataset,
-    TrajectoryReportBuilder,
-    measurement_views,
     write_run_artifact,
 )
 from trajectory_harness.build import DatasetBuildResult, DatasetBuildSummary
-from trajectory_harness.model import (
+from trajectory_harness.observation import (
+    MeasurementResult,
+    MeasurementSpec,
+    MeasurerSpec,
+    measurement_views,
+)
+from trajectory_harness.observation.measurers import (
+    ModelUsageMeasurer,
+    ToolUsageMeasurer,
+)
+from trajectory_harness.observation.model import (
     make_atif_step as Step,
+)
+from trajectory_harness.observation.model import (
     make_atif_trajectory as Trajectory,
+)
+from trajectory_harness.observation.model import (
     step_name,
 )
+from trajectory_harness.report import TrajectoryReportBuilder
 from trajectory_harness.runio import TrajectoryRunArtifact
 
 

@@ -5,10 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from trajectory_harness.atif import Trajectory
-from trajectory_harness.loaders.atif_json import encode_documents, decode_documents
-
-from trajectory_harness.model import (
+from trajectory_harness.observation.atif import Trajectory
+from trajectory_harness.observation.loaders.atif_json import (
+    decode_documents,
+    encode_documents,
+)
+from trajectory_harness.observation.model import (
     require_trajectory_id,
     trajectory_recording_id,
 )

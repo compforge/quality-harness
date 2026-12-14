@@ -4,32 +4,38 @@ import json
 from datetime import datetime, timezone
 
 import pytest
-
-from harness_common.report_kit import Prose, Section
 from harness_common.execution.verdict import CheckVerdict
+from harness_common.report_kit import Prose, Section
+
 from trajectory_harness import (
-    ExecutionResult,
-    ExecutionSuccessVerifier,
-    ModelUsageMeasurer,
-    Recording,
-    RecordingQuery,
-    RecordingRef,
-    RepeatedToolCallDetector,
+    TrajectoryAnalysisRunner,
+    TrajectoryAnnotation,
     TrajectoryDataset,
     TrajectoryDatasetBuilder,
-    TrajectoryAnalysisRunner,
     TrajectoryHarness,
-    TrajectoryReportBuilder,
-    TrajectoryAnnotation,
     load_dataset_artifact,
     load_run_artifact,
 )
-from trajectory_harness.model import (
+from trajectory_harness.evaluation.evaluators import ExecutionSuccessEvaluator
+from trajectory_harness.observation import (
+    ExecutionResult,
+    Recording,
+    RecordingQuery,
+    RecordingRef,
+)
+from trajectory_harness.observation.detectors import RepeatedToolCallDetector
+from trajectory_harness.observation.measurers import ModelUsageMeasurer
+from trajectory_harness.observation.model import (
     make_atif_step as Step,
+)
+from trajectory_harness.observation.model import (
     make_atif_trajectory as Trajectory,
+)
+from trajectory_harness.observation.model import (
     trajectory_metadata,
     trajectory_recording_id,
 )
+from trajectory_harness.report import TrajectoryReportBuilder
 
 
 class _Source:
@@ -166,7 +172,7 @@ def _harness(source, version, *, verdict_policy=None):
         builder=_CCRDatasetBuilder(source=source, version=version),
         runner=_CCRRunner(
             detectors=(RepeatedToolCallDetector(),),
-            verifiers=(ExecutionSuccessVerifier(),),
+            evaluators=(ExecutionSuccessEvaluator(),),
             measurers=(ModelUsageMeasurer(),),
         ),
         reporter=_CCRReport(),
@@ -175,7 +181,7 @@ def _harness(source, version, *, verdict_policy=None):
 
 
 class _PassingPolicy:
-    def verify(self, artifact):
+    def evaluate(self, artifact):
         return [
             CheckVerdict(
                 name="wrong_rate <= 0.1",
@@ -187,7 +193,7 @@ class _PassingPolicy:
 
 
 class _InvalidPolicy:
-    def verify(self, artifact):
+    def evaluate(self, artifact):
         del artifact
         return [CheckVerdict(name="invalid", status="warning")]
 
@@ -226,6 +232,11 @@ def test_harness_persists_current_run_and_rerenders_without_source(tmp_path):
     assert result.artifact.build.summary.unmatched_annotations == 2
     assert trajectory_recording_id(result.artifact.dataset.trajectories[0]) == "ok"
     dataset_doc = json.loads(result.dataset_path.read_text())
+    assert dataset_doc["schema"] == 5
+    run_doc = json.loads(result.run_path.read_text())
+    assert run_doc["schema"] == 6
+    assert run_doc["evaluator_specs"][0]["evaluator_id"] == "execution_success"
+    assert run_doc["evaluations"][0]["results"][0]["status"] == "evaluated"
     assert "bundles" not in dataset_doc["dataset"]
     assert "trajectories" not in dataset_doc["dataset"]
     path = result.run_dir / dataset_doc["dataset"]["trajectory_files"][0]
@@ -244,8 +255,8 @@ def test_harness_persists_current_run_and_rerenders_without_source(tmp_path):
     assert result.artifact.run.trajectory_targets == (("ok", "review1"),)
     assert result.artifact.run.detections[0].target == "review1"
     assert result.artifact.run.detections[0].category == "cost"
-    assert result.artifact.run.verifications[0].target == "review1"
-    assert result.artifact.run.verifications[0].category == "effect"
+    assert result.artifact.run.evaluations[0].target == "review1"
+    assert result.artifact.run.evaluations[0].category == "effect"
     assert result.artifact.run.measurements[0].category == "cost"
     assert all(
         metric.dataset_version == "2026-W34" for metric in result.artifact.run.metrics
@@ -266,7 +277,7 @@ def test_harness_persists_current_run_and_rerenders_without_source(tmp_path):
     assert "CCR weekly report" in html
     assert "Dataset build health" in html
     assert "unsupported recording" in html
-    assert "Verification evidence" in html
+    assert "Evaluation evidence" in html
     assert "Detection evidence" in html
     assert "repeated_tool_call" in html
     smell = loaded.run.detector_specs[0].smells[0]
@@ -326,7 +337,7 @@ def test_runner_preserves_target_and_category_as_worksheet_dimensions():
 
     run = _CCRRunner(
         detectors=(RepeatedToolCallDetector(),),
-        verifiers=(ExecutionSuccessVerifier(),),
+        evaluators=(ExecutionSuccessEvaluator(),),
         measurers=(ModelUsageMeasurer(),),
     ).run(dataset, run_id="compare-reviews")
 
@@ -338,7 +349,7 @@ def test_runner_preserves_target_and_category_as_worksheet_dimensions():
         ("review1", "cost"),
         ("review2", "cost"),
     }
-    assert {(item.target, item.category) for item in run.verifications} == {
+    assert {(item.target, item.category) for item in run.evaluations} == {
         ("review1", "effect"),
         ("review2", "effect"),
     }

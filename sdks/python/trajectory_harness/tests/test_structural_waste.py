@@ -1,22 +1,27 @@
 from __future__ import annotations
 
-from trajectory_harness import (
+from trajectory_harness import TrajectoryAnalysisRunner, TrajectoryDataset
+from trajectory_harness.evaluation.evaluators import MeasurementThresholdEvaluator
+from trajectory_harness.observation import Failure
+from trajectory_harness.observation.detectors import (
     CacheRetentionBloatDetector,
     ContextBloatWithoutCompactDetector,
-    ContextUsageMeasurer,
-    Failure,
-    MeasurementThresholdVerifier,
-    ModelUsageMeasurer,
     OversizedToolObservationDetector,
-    RetryUsageMeasurer,
     ShortDecisionChurnDetector,
-    TrajectoryAnalysisRunner,
-    TrajectoryDataset,
     UnchangedToolRetryDetector,
 )
-from trajectory_harness.model import (
+from trajectory_harness.observation.measurers import (
+    ContextUsageMeasurer,
+    ModelUsageMeasurer,
+    RetryUsageMeasurer,
+)
+from trajectory_harness.observation.model import (
     make_atif_step as Step,
+)
+from trajectory_harness.observation.model import (
     make_atif_trajectory as Trajectory,
+)
+from trajectory_harness.observation.model import (
     step_failure,
 )
 
@@ -257,14 +262,14 @@ def test_runner_measures_before_measurement_dependent_detectors():
     )
 
 
-def test_measurement_threshold_verifier_applies_explicit_business_budget():
+def test_measurement_threshold_evaluator_applies_explicit_business_budget():
     trajectory = Trajectory(
         trajectory_id="budget",
         steps=(_model_step("model", 0, input_tokens=900, output_tokens=200),),
     )
     measurement = ModelUsageMeasurer().measure(trajectory)
-    verifier = MeasurementThresholdVerifier(
-        verifier_id="model_token_budget_v1",
+    evaluator = MeasurementThresholdEvaluator(
+        evaluator_id="model_token_budget_v1",
         title="Model token budget",
         measurer_id="model_usage",
         measurement="total_tokens",
@@ -272,10 +277,10 @@ def test_measurement_threshold_verifier_applies_explicit_business_budget():
         owner="review-agent",
     )
 
-    result = verifier.verify(trajectory, measurements=(measurement,))
+    result = evaluator.evaluate(trajectory, measurements=(measurement,))
 
-    assert result.status == "verified"
+    assert result.status == "evaluated"
     assert result.verdict == "fail"
-    assert verifier.spec.rule_type == "hard"
-    assert verifier.spec.category == "cost"
+    assert evaluator.spec.rule_type == "hard"
+    assert evaluator.spec.category == "cost"
     assert "required <= 1000" in result.explanation

@@ -1,21 +1,23 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
-from trajectory_harness import (
-    ModelUsageMeasurer,
+from trajectory_harness import TrajectoryAnalysisRun
+from trajectory_harness.observation import (
     MeasurementResult,
     MeasurerSpec,
-    TrajectoryAnalysisRun,
     aggregate_metrics,
     measure,
-    render_report_html,
 )
-from trajectory_harness.model import (
+from trajectory_harness.observation.measurers import ModelUsageMeasurer
+from trajectory_harness.observation.model import (
     make_atif_step as Step,
+)
+from trajectory_harness.observation.model import (
     make_atif_trajectory as Trajectory,
 )
+from trajectory_harness.report import render_report_html
 
 
 def _model_step(step_id: str, operation: str = "inference", **attributes) -> Step:
@@ -195,7 +197,7 @@ def test_measurer_exception_is_health_data_not_zero_cost():
     )
 
 
-def test_report_lists_measurements_separately_from_verifiers():
+def test_report_lists_measurements_separately_from_evaluators():
     measurer = ModelUsageMeasurer()
     trajectory = Trajectory(
         trajectory_id="t1",

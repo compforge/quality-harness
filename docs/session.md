@@ -105,7 +105,7 @@ observations are absent; a prepared empty collection remains empty after saving 
 
 ## Trajectory
 
-`trajectory_harness.session_views(trajectories)` groups declared ATIF `session_id` values
+`trajectory_harness.observation.session_views(trajectories)` groups declared ATIF `session_id` values
 under the `atif` source namespace. Trajectory/Step IDs retain evidence identity inside each Session;
 multiple trajectory documents with the same declared Session can contribute without mixing other
 Sessions. Missing Session identity produces no fabricated SessionView. Report indexes record those

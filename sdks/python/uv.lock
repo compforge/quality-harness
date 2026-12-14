@@ -1084,7 +1084,7 @@ wheels = [
 
 [[package]]
 name = "quality-harness"
-version = "0.16.11"
+version = "0.16.12"
 source = { editable = "." }
 dependencies = [
     { name = "agent-ledger" },

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import json
 
-from trajectory_harness.loaders.otel_json import OTelJsonLoader
-from trajectory_harness.model import (
+from trajectory_harness.observation.loaders.otel_json import OTelJsonLoader
+from trajectory_harness.observation.model import (
     step_attributes,
     step_duration_ms,
     step_failure,

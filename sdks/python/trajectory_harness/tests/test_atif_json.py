@@ -1,22 +1,21 @@
 from __future__ import annotations
 
-
-from trajectory_harness import (
+from trajectory_harness.evaluation.evaluators import ToolSuccessEvaluator
+from trajectory_harness.observation import (
     Action,
     Agent,
+    ATIFJsonLoader,
+    ContentPart,
     Step,
     StepMetrics,
-    ContentPart,
+    Trajectory,
     TrajectoryMetadata,
     atif_lines,
 )
-from trajectory_harness import (
-    ATIFJsonLoader,
+from trajectory_harness.observation.detectors import RepeatedToolCallDetector
+from trajectory_harness.observation.measurers import (
     ModelUsageMeasurer,
-    RepeatedToolCallDetector,
-    ToolSuccessVerifier,
     ToolUsageMeasurer,
-    Trajectory,
 )
 
 
@@ -66,12 +65,12 @@ def test_native_atif_loads_without_quality_harness_extension() -> None:
     tools = ToolUsageMeasurer().measure(loaded)
     assert tools.measurements["tool_call_count"] == 2
     assert tools.measurements["result_reported_call_count"] == 2
-    assert ToolSuccessVerifier().verify(loaded).verdict == "pass"
+    assert ToolSuccessEvaluator().evaluate(loaded).verdict == "pass"
 
 
 def test_quality_harness_extension_roundtrip() -> None:
     from trajectory_harness import TrajectoryDataset
-    from trajectory_harness.model import (
+    from trajectory_harness.observation.model import (
         Failure,
         make_atif_step,
         make_atif_trajectory,
@@ -118,10 +117,13 @@ def test_shared_view_preserves_atif_evidence_without_inventing_requests():
     from agent_ledger.observation import (
         Input,
         ModelCall,
-        ToolCall as SharedTool,
         Operation,
     )
-    from trajectory_harness.session_view import session_views
+    from agent_ledger.observation import (
+        ToolCall as SharedTool,
+    )
+
+    from trajectory_harness.observation.session_view import session_views
 
     trajectory = _trajectory()
     before = trajectory.model_dump_json()
@@ -148,8 +150,9 @@ def test_shared_view_preserves_atif_evidence_without_inventing_requests():
 
 
 def test_parallel_actions_have_independent_outcomes():
-    from trajectory_harness import session_views
     from agent_ledger.observation import ToolCall
+
+    from trajectory_harness.observation import session_views
 
     path = _trajectory()
     step = path.steps[1]
@@ -159,7 +162,7 @@ def test_parallel_actions_have_independent_outcomes():
     result = ToolUsageMeasurer().measure(path)
     assert result.measurements["tool_call_count"] == 3
     assert result.measurements["failed_tool_call_count"] == 1
-    assert ToolSuccessVerifier().verify(path).score == 0.667
+    assert ToolSuccessEvaluator().evaluate(path).score == 0.667
     tools = [n for n in session_views([path])[0].nodes if isinstance(n, ToolCall)]
     assert tools[0].model_call_id == tools[1].model_call_id
     assert tools[1].response.error.type == "missing"

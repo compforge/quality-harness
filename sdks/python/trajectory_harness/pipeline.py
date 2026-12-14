@@ -8,19 +8,20 @@ from pathlib import Path
 from typing import Sequence
 
 from harness_common.execution.run import run_dir_for
+
 from trajectory_harness.build import TrajectoryDatasetBuilder
-from trajectory_harness.report import TrajectoryReportBuilder
+from trajectory_harness.evaluation.verdict import (
+    TrajectoryVerdictPolicy,
+    write_trajectory_verdict,
+)
+from trajectory_harness.observation.source import RecordingQuery
+from trajectory_harness.report.builder import TrajectoryReportBuilder
 from trajectory_harness.runio import (
     TrajectoryRunArtifact,
     load_run_artifact,
     write_run_artifact,
 )
 from trajectory_harness.runner import TrajectoryAnalysisRunner
-from trajectory_harness.source import RecordingQuery
-from trajectory_harness.verdict import (
-    TrajectoryVerdictPolicy,
-    write_trajectory_verdict,
-)
 
 
 @dataclass(frozen=True, slots=True)

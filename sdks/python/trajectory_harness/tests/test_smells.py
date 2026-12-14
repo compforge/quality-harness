@@ -3,23 +3,26 @@
 from dataclasses import dataclass, replace
 
 import pytest
-from trajectory_harness import ContentPart, Action
 from spec_case import case, link
 
-from trajectory_harness import (
+from trajectory_harness import TrajectoryAnalysisRunner, TrajectoryDataset
+from trajectory_harness.observation import (
+    Action,
+    ContentPart,
     DetectionResult,
     DetectorSpec,
     Finding,
-    RepeatedToolObservationDetector,
     Smell,
-    TextRepetitionDetector,
-    ToolCallLoopDetector,
-    TrajectoryAnalysisRunner,
-    TrajectoryDataset,
     detect,
 )
-from trajectory_harness.model import make_atif_step as step, make_atif_trajectory
-from trajectory_harness.smells import TEXT_REPETITION, TOOL_CALL_LOOP
+from trajectory_harness.observation.detectors import (
+    RepeatedToolObservationDetector,
+    TextRepetitionDetector,
+    ToolCallLoopDetector,
+)
+from trajectory_harness.observation.model import make_atif_step as step
+from trajectory_harness.observation.model import make_atif_trajectory
+from trajectory_harness.observation.smells import TEXT_REPETITION, TOOL_CALL_LOOP
 
 
 def trajectory(*steps):
@@ -57,7 +60,7 @@ def test_cycles_include_each_round_and_preserve_arguments():
     assert [
         m.value for m in run.metrics if m.name == "finding" and m.aggregation == "count"
     ] == [2]
-    assert not run.verifications
+    assert not run.evaluations
 
 
 @pytest.mark.parametrize(
@@ -110,7 +113,7 @@ def test_repetition_is_scoped_to_one_generated_text_part():
     assert result.findings[0].code == "text_repetition"
     assert result.findings[0].step_ids == ("2", "3", "4")
     assert "rerun parser" not in str(result.to_dict())
-    assert "verify again" not in str(result.to_dict())
+    assert "evaluate again" not in str(result.to_dict())
 
 
 def test_copied_context_and_tool_results_are_not_generated_output():
