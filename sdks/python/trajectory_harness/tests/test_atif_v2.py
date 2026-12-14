@@ -249,7 +249,7 @@ def test_action_duration_and_retries_are_independent_of_inference_time():
             META,
             trajectory(),
             step(1, metrics={"duration_ms": 300}, actions=[first]),
-            step(2, actions=[second]),
+            step(2, metrics={"duration_ms": 400}, actions=[second]),
         )
     )[0]
     assert ToolUsageMeasurer().measure(path).measurements["tool_duration_ms"] == 25

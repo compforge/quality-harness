@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from trajectory_harness import TrajectoryAnalysisRun
@@ -24,7 +25,7 @@ from trajectory_harness.observation.model import (
 from trajectory_harness.observation.model import (
     make_atif_trajectory as Trajectory,
 )
-from trajectory_harness.report import render_report_html
+from trajectory_harness.report import build_report, render_report_html
 from trajectory_harness.verification import MetricSelector, ParetoSpec
 
 
@@ -295,8 +296,8 @@ def _pareto_run(run_id: str, effect: float, cost: float) -> TrajectoryAnalysisRu
     )
 
 
-def test_report_builds_explicit_effect_cost_pareto_comparison():
-    pareto = ParetoSpec(
+def _pareto_spec() -> ParetoSpec:
+    return ParetoSpec(
         effect=MetricSelector(
             name="evaluation.pass",
             aggregation="rate",
@@ -318,12 +319,14 @@ def test_report_builds_explicit_effect_cost_pareto_comparison():
         ),
     )
 
+
+def test_report_builds_explicit_effect_cost_pareto_comparison():
     html = render_report_html(
         [
             _pareto_run("baseline", effect=0.8, cost=100),
             _pareto_run("candidate", effect=0.9, cost=80),
         ],
-        pareto=pareto,
+        pareto=_pareto_spec(),
     )
 
     assert "Effect-cost Pareto comparison" in html
@@ -332,3 +335,41 @@ def test_report_builds_explicit_effect_cost_pareto_comparison():
     assert "Duration p95" in html
     assert 'data-v="yes">yes</td>' in html
     assert 'data-v="no">no</td>' in html
+
+
+def test_small_values_remain_distinct_in_pareto_and_latest_metrics():
+    runs = [
+        _pareto_run("baseline", effect=0.00002, cost=0.00003),
+        _pareto_run("candidate", effect=0.00002, cost=0.00004),
+    ]
+    report = build_report(runs, pareto=_pareto_spec())
+    sections = {section.heading: section for section in report.sections}
+    [comparison] = sections["Effect-cost Pareto comparison"].blocks
+    assert [(float(row[3]), float(row[4]), row[-1]) for row in comparison.rows] == [
+        (0.00002, 0.00003, "no"),
+        (0.00002, 0.00004, "yes"),
+    ]
+    [latest] = sections["Latest metrics"].blocks
+    values = {row[1]: row[2] for row in latest.rows}
+    for metric in runs[-1].metrics:
+        assert float(values[metric.qualified_name]) == metric.value
+
+
+def test_pareto_report_separates_missing_and_ambiguous_matches():
+    matched = _pareto_run("matched", effect=0.8, cost=100)
+    missing = _pareto_run("missing", effect=0.8, cost=100)
+    missing = replace(missing, metrics=missing.metrics[1:])
+    ambiguous = _pareto_run("ambiguous", effect=0.9, cost=80)
+    cost = ambiguous.metrics[1]
+    other = replace(cost, dimensions=cost.dimensions + (("target", "other"),))
+    ambiguous = replace(ambiguous, metrics=(*ambiguous.metrics, other))
+    report = build_report([matched, missing, ambiguous], pareto=_pareto_spec())
+    section = next(
+        s for s in report.sections if s.heading == "Effect-cost Pareto comparison"
+    )
+    points, issues = section.blocks
+    assert [row[0] for row in points.rows] == ["matched"]
+    assert issues.rows == [
+        ["ambiguous", "reviews", "1", "2"],
+        ["missing", "reviews", "0", "1"],
+    ]

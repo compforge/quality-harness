@@ -6,6 +6,7 @@ from typing import Sequence
 
 from harness_common.report_kit import Section, Table
 
+from trajectory_harness.report.formatting import format_number
 from trajectory_harness.run import TrajectoryAnalysisRun
 from trajectory_harness.verification import ParetoSpec, compare_runs
 
@@ -20,10 +21,10 @@ def pareto_section(
             point.run.run_id,
             point.run.dataset_id,
             point.run.dataset_version or "—",
-            _number(point.effect.value),
-            _number(point.cost.value),
-            _number(point.completion.value) if point.completion else "—",
-            _number(point.duration_p95.value) if point.duration_p95 else "—",
+            format_number(point.effect.value),
+            format_number(point.cost.value),
+            format_number(point.completion.value) if point.completion else "—",
+            format_number(point.duration_p95.value) if point.duration_p95 else "—",
             "yes" if point.dominated else "no",
         ]
         for point in points
@@ -62,9 +63,3 @@ def pareto_section(
             )
         )
     return Section(heading="Effect-cost Pareto comparison", blocks=blocks)
-
-
-def _number(value: float) -> str:
-    if value.is_integer():
-        return str(int(value))
-    return f"{value:.4f}".rstrip("0").rstrip(".")

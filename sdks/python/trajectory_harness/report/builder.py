@@ -33,6 +33,7 @@ from trajectory_harness.report.detection import (
     detection_evidence_section,
     detector_catalog_section,
 )
+from trajectory_harness.report.formatting import format_number
 from trajectory_harness.report.provenance import generation_provenance_section
 from trajectory_harness.run import TrajectoryAnalysisRun
 from trajectory_harness.runio import TrajectoryRunArtifact, load_run_artifact
@@ -574,7 +575,7 @@ def _metrics_section(
                     [
                         run.dataset_id,
                         _metric_label(metric),
-                        _format_number(metric.value),
+                        format_number(metric.value),
                         metric.unit or "—",
                         metric.direction,
                     ]
@@ -605,7 +606,7 @@ def _evaluation_evidence_section(runs: Sequence[TrajectoryAnalysisRun]) -> Secti
                         result.status,
                         result.verdict or "—",
                         (
-                            _format_number(result.score)
+                            format_number(result.score)
                             if result.score is not None
                             else "—"
                         ),
@@ -749,21 +750,15 @@ def _metric_label(metric: Metric) -> str:
 
 
 def _metric_value(metric: Metric) -> str:
-    value = _format_number(metric.value)
+    value = format_number(metric.value)
     return f"{value} {metric.unit}" if metric.unit else value
-
-
-def _format_number(value: float) -> str:
-    if value.is_integer():
-        return str(int(value))
-    return f"{value:.4f}".rstrip("0").rstrip(".")
 
 
 def _measurement_value(value: object) -> str:
     if isinstance(value, bool):
         return str(value).lower()
     if isinstance(value, (int, float)):
-        return _format_number(float(value))
+        return format_number(float(value))
     return str(value)
 
 
