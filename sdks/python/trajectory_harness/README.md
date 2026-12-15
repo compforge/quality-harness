@@ -320,3 +320,37 @@ names, units and declared aggregation, so new registered measurers require no me
 Missing values remain null with coverage/status; measured zero remains zero. `TrajectoryReportBuilder` exports
 `measurement-views.json` and renders both tables; offline rerender never executes the analysis plugins again.
 See the repository's `docs/trajectory.md` for scope and aggregation rules.
+
+## Offline rankings
+
+Use `trajectory_harness.evaluation.ranking` for an explicit project policy. Keep the
+policy identifier, evidence references and its results beside the Worksheet. These results
+do not change the recorded execution outcome or the run's verdict.
+
+```python
+from trajectory_harness.evaluation.ranking import Score, RankedTrajectory, RankedJob, Ranking
+from trajectory_harness.report.ranking import render_ranked_report
+
+# Illustrative project policy for one completed path from a dataset.
+time = Score.measurement("Elapsed time", elapsed_seconds, best=5, worst=60, weight=1)
+patterns = Score.penalties("Loops", findings, {"repetition": {"tool_call_loop": 25}}, weight=2)
+score = Score.combine("Quality", (time, patterns))
+row = RankedTrajectory(path.trajectory_id, "example", "Lookup", "success", "completed", score)
+job = RankedJob.aggregate("request-1", "Lookup", "example", [(row, 1)], member_weight=2,
+                          signals=(Score("Delivery", delivery_points, weight=3),))
+ranking = Ranking("example-v1", "Short lookup tasks", (row,), (job,))
+html = render_ranked_report(document, [path], ranking)
+```
+
+Supply a `Report` from `build_report` and the exact set of its ranked paths, each with
+a unique ID. Map unsuccessful outcomes to `failure` with a recorded error code, or
+`other` for pending, cancelled and unknown outcomes. Omit scores for both. Jobs may
+include these members for inspection. Each Job combines its weighted mean over scored
+members with optional Job-level scores. Use domain links to select members.
+
+Scores range from 0 to 100. Measurement anchors set direction and clip the result.
+Pass `None` for unavailable evidence. An observed empty findings list has no deductions.
+Each penalty group charges its largest matching deduction once. Weighted means ignore
+missing values, include explicit zeroes and remain absent when all inputs are missing.
+The self-contained HTML includes raw records and report details. Handle it as sensitively
+as the input dataset.

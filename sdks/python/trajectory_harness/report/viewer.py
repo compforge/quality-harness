@@ -1,6 +1,7 @@
 """Build an offline trajectory browser from consolidated ATIF documents."""
 
 import argparse
+import html
 import json
 import logging
 from datetime import datetime
@@ -50,14 +51,15 @@ def _summary(path: Trajectory) -> dict:
 def _document(source: Path, name: str) -> list[dict]:
     with source.open(encoding="utf-8") as stream:
         paths = read_atif(stream)
-    return [
-        {
-            "file": name,
-            "summary": _summary(path),
-            **path.model_dump(mode="json", exclude_none=True),
-        }
-        for path in paths
-    ]
+    return [_record(path, name) for path in paths]
+
+
+def _record(path: Trajectory, name: str) -> dict:
+    return {
+        "file": name,
+        "summary": _summary(path),
+        **path.model_dump(mode="json", exclude_none=True),
+    }
 
 
 def render_viewer(source: Path) -> str:
@@ -82,21 +84,36 @@ def render_viewer(source: Path) -> str:
     if not rows:
         raise ValueError(f"No readable ATIF v2 trajectories in {source}")
 
+    return _page({"rows": rows, "skipped": skipped})
+
+
+def _page(data: dict, *, title: str = "Trajectory viewer") -> str:
     # +spec=Keep recorded text inert even when it contains HTML script delimiters.
-    payload = json.dumps(
-        {"rows": rows, "skipped": skipped}, ensure_ascii=False, allow_nan=False
-    ).replace("<", "\\u003c")
+    payload = json.dumps(data, ensure_ascii=False, allow_nan=False).replace(
+        "<", "\\u003c"
+    )
     style = (
         files("harness_common.report_kit")
         .joinpath("assets/trajectory/style.css")
         .read_text()
     )
+    scripts = ""
+    language = "en"
+    if "ranking" in data:
+        language = "zh-CN"
+        style += (
+            files("harness_common.report_kit")
+            .joinpath("assets/trajectory/ranking.css")
+            .read_text()
+        )
+        scripts = asset_script("trajectory/ranking.js")
     return (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>Trajectory viewer</title><style>body{{margin:0}}{style}</style></head>"
+        f"<title>{html.escape(title)}</title><style>body{{margin:0}}{style}</style></head>"
         '<body><main id="trajectories"></main>'
         f'<script type="application/json" id="recordings">{payload}</script>'
+        + scripts
         + asset_script("trajectory/view.js")
         + "<script>rkTrajectory(document.getElementById('trajectories'),"
         "JSON.parse(document.getElementById('recordings').textContent));</script></body></html>"

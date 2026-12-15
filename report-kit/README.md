@@ -12,6 +12,10 @@ report shell; the component owns graph DOM, styles, layout, filtering and intera
 - `trajectory/view.js` and `trajectory/style.css`: `rkTrajectory(root, {rows, skipped})` renders an
   offline path list and step/action inspector. Each row carries an ATIF trajectory with steps,
   its relative file name and a prepared summary. The viewer uses the URL fragment for navigation.
+- `trajectory/ranking.js` and `trajectory/ranking.css` add an optional ranked home to the same
+  viewer. Each row carries its prepared `rank`. The `ranking` payload supplies policy text,
+  Jobs with explicit member IDs, and a rendered report. The component sorts and filters
+  scores, keeps missing values last and links evidence steps to the existing inspector.
 - `vendor/`: pinned offline distributions and their license notices; provenance is recorded there.
 - `tests/`: browser algorithm checks, run with `make test` (Node required); `make lint` checks syntax.
 
