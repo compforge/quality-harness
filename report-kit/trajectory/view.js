@@ -1,5 +1,5 @@
 // A file scopes ATIF IDs. Two daily recordings can reuse both a path and a step ID.
-function rkTrajectory(root, {rows, skipped = []}) {
+function rkTrajectory(root, {rows, skipped = [], ranking}) {
   root.classList.add('rk-trajectory');
   const format = new Intl.NumberFormat('en-US', {maximumFractionDigits: 3});
   const number = value => Number.isFinite(value) ? format.format(value) : '—';
@@ -52,7 +52,7 @@ function rkTrajectory(root, {rows, skipped = []}) {
   search.type = 'search';
   search.placeholder = 'Search ID, agent, model or status';
   search.setAttribute('aria-label', search.placeholder);
-  const files = choice('Source', [['', 'All files']]);
+  const files = choice(ranking ? 'Session' : 'Source', [['', ranking ? 'All sessions' : 'All files']]);
   for (const name of new Set(rows.map(row => row.file))) files.add(new Option(name, name));
   const sort = choice('Order', [
     ['start', 'Latest first'], ['duration', 'Longest first'],
@@ -64,7 +64,7 @@ function rkTrajectory(root, {rows, skipped = []}) {
   const scroll = element('div', null, 'rk-scroll');
   const table = element('table');
   const header = table.createTHead().insertRow();
-  for (const title of ['Trajectory / File', 'Agent / Model', 'Status', 'Start', 'Duration',
+  for (const title of [ranking ? 'Trajectory / Session' : 'Trajectory / File', 'Agent / Model', 'Status', 'Start', 'Duration',
     'Input', 'Cache read', 'Output', 'LLM', 'Tools']) header.append(element('th', title));
   const body = table.createTBody();
   scroll.append(table);
@@ -131,7 +131,10 @@ function rkTrajectory(root, {rows, skipped = []}) {
       element('span', 'Output ' + number(summary.output)));
     const layout = element('div', null, 'rk-layout');
     const related = element('aside');
-    related.append(element('h3', 'Source'), element('p', row.file),
+    if (row.rank) rkBreakdown(related, row.rank.score, element, id => link('#' + id, row, id));
+    if (row.rank?.error_code) field(related, row.rank.error_code, row.rank.error_message);
+    if (!ranking) related.append(element('h3', 'Source'), element('p', row.file));
+    related.append(
       element('h3', 'Session'), element('p', row.session_id || 'Unassigned'));
     const siblings = rows.filter(other => other.file === row.file);
     const parent = siblings.find(other => other.trajectory_id === trajectory.parent_trajectory_id);
@@ -187,14 +190,16 @@ function rkTrajectory(root, {rows, skipped = []}) {
     }
   }
 
+  const home = ranking ? rkRanking(rows, ranking, list, element, link, choice) : list;
+
   function navigate() {
     const params = new URLSearchParams(location.hash.slice(1));
     root.replaceChildren();
     if (!params.has('trajectory')) {
-      root.append(list);
+      root.append(home);
       return;
     }
-    const back = element('a', '← All trajectories');
+    const back = element('a', ranking ? '← 返回分析' : '← All trajectories');
     back.href = '#';
     root.append(back);
     const row = rows.find(item => item.file === params.get('file') && item.trajectory_id === params.get('trajectory'));
