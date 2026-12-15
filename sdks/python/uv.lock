@@ -10,15 +10,6 @@ members = [
 ]
 
 [[package]]
-name = "agent-ledger"
-version = "0.2.0"
-source = { git = "https://github.com/compforge/agent-ledger?subdirectory=python&rev=34cb6d2b20019145763238c746cbe76505295e77#34cb6d2b20019145763238c746cbe76505295e77" }
-dependencies = [
-    { name = "pydantic" },
-    { name = "rfc8785" },
-]
-
-[[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
 source = { registry = "https://pypi.org/simple" }
@@ -261,6 +252,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d8/53/6f443c9a4a8358a93a6792e2acffb9d9d5cb0a5cfd8802644b7b1c9a02e4/colorama-0.4.6.tar.gz", hash = "sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44", size = 27697, upload-time = "2022-10-25T02:36:22.414Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6", size = 25335, upload-time = "2022-10-25T02:36:20.889Z" },
+]
+
+[[package]]
+name = "compforge-agent-ledger"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "rfc8785" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/53/52/e9723de72cf97454c3aef181de202451d3d93e47aa70abab880642e77304/compforge_agent_ledger-0.2.0.tar.gz", hash = "sha256:b18dba95ea56a5c1b4b1cb003387e4a82252f85371bd59a9cd3307a6a2ca89b3", size = 122705, upload-time = "2026-12-14T09:18:54.64Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/30/a0/3a38a88ba942dfb81cd55d6aa9072e8a2c43509a28bc466a93090ae8a172/compforge_agent_ledger-0.2.0-py3-none-any.whl", hash = "sha256:3cc9ff383103abb9b0f7e841a56ed108f5b03f5e50f1d83680263d0df12c20a7", size = 44266, upload-time = "2026-12-14T09:18:53.202Z" },
 ]
 
 [[package]]
@@ -1084,10 +1088,10 @@ wheels = [
 
 [[package]]
 name = "quality-harness"
-version = "0.16.14"
+version = "0.17.2"
 source = { editable = "." }
 dependencies = [
-    { name = "agent-ledger" },
+    { name = "compforge-agent-ledger" },
     { name = "harness-common" },
     { name = "harness-toolbox", extra = ["http", "llm"] },
     { name = "httpx" },
@@ -1121,7 +1125,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agent-ledger", git = "https://github.com/compforge/agent-ledger?subdirectory=python&rev=34cb6d2b20019145763238c746cbe76505295e77" },
+    { name = "compforge-agent-ledger", specifier = ">=0.2.0,<0.3" },
     { name = "harness-common", editable = "common" },
     { name = "harness-toolbox", extras = ["http", "llm"], editable = "toolbox" },
     { name = "harness-toolbox", extras = ["kube"], marker = "extra == 'kube'", editable = "toolbox" },
