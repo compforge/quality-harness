@@ -1,4 +1,5 @@
 export * from "./access/client.js";
+export * from "./access/tracing.js";
 export * from "./access/client-provider.js";
 export * from "./access/context.js";
 export { ClientManager } from "./access/client-manager.js";

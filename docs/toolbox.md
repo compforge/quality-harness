@@ -121,6 +121,29 @@ MySQL 以认证并选择 database 成功、OpenSearch 以初始化 HEAD 成功�
 SQL/搜索执行失败不重放。TLS 保留原始 servername 与 HTTP Host，不因 IP 或隧道映射关闭证书校验。
 诊断分别提供配置 target、各次 endpoint/source/transport、失败原因与 selected_endpoint，不包含凭据。
 
+## TypeScript 访问耗时
+
+在一次执行的入口用 `@compforge/harness-common` 的 `withAccessTracer(tracer, work)` 包住工作和
+`ClientManager.dispose()`。消费方实现同步的 `AccessTracer.startSpan` 和 `endSpan`，负责生成 ID、
+关联调用方的父 span 和保存结果。common 通过异步上下文传递父 ID，并行调用各自继承调用点的父 span。
+未安装 tracer 时直接执行工作。消费方和 toolbox 需使用同一份 common 实例。
+
+| Span | 如何解释耗时 |
+| --- | --- |
+| `client.initialize` | 包括构造、解析配置、获取依赖及初始化。失败时包含回滚耗时 |
+| `client.reuse` | `ready=false` 表示调用时尚未就绪，多个调用方可等待同一份初始化。用 manager 内的 `clientId` 关联 |
+| `client.dispose` | manager 发起的清理，`rollback=true` 表示初始化失败后的回收 |
+| `concurrency.wait` | 仅在没有空闲槽位时记录，`ahead` 为排在本次请求前面的等待数 |
+| `transport.acquire` | 一次获取连接或路由的总耗时，包含全部尝试和最终发布 |
+| `connection.attempt` | `route` 是候选路由。MySQL、Redis 和 OpenSearch 映射完成后记录 `mappingMs` 和 `transport`，可判断握手或探测是否开始。HTTP、S3 只在此处准备路由 |
+
+`traceAccess` 以调用方等待的 Promise 为边界，返回原 Promise。超时计为 `failed`，错误码为
+`ETIMEDOUT`，调用方取消且原样抛出取消原因时计为 `cancelled`。迟到的连接由 transport 回收。
+每次尝试单独结束，因此一次获取成功仍可包含失败的尝试。父子 span 和并发等待的耗时会重叠。
+
+自定义操作名、路由名和属性只使用可公开的标签与计数。内置 span 省略连接地址、凭据、客户端键、
+请求内容和错误正文。错误码仅接受整数或大写标识符。tracer 回调应快速返回，同步异常不会触发重试。
+
 ## 连接建立与网络探测
 
 TypeScript Transport uses the internal `connection/acquire` algorithm for ordered route attempts. The protocol adapter owns

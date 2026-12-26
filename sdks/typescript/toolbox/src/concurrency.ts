@@ -1,3 +1,5 @@
+import { traceAccess } from "@compforge/harness-common";
+
 /** FIFO slots shared by callers; queued cancellation never starts external work. */
 export class ConcurrencyPool {
   #active = 0;
@@ -26,6 +28,11 @@ export class ConcurrencyPool {
       this.#active++;
       return Promise.resolve();
     }
+    return traceAccess("concurrency.wait", { concurrency: this.concurrency, ahead: this.#waiting.length },
+      () => this.#enqueue(signal), signal);
+  }
+
+  #enqueue(signal?: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
       const start = () => {
         signal?.removeEventListener("abort", abort);

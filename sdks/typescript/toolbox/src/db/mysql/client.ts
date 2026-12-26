@@ -128,12 +128,13 @@ export class MysqlDatabase implements Database {
         if (transport.kind === "python") return { connection: { kind: "python", transport }, transport: transport.name };
         try {
           const endpoint = await transport.connect(target, attempt);
+          const effective = endpoint.host === target.host && endpoint.port === target.port ? "direct" : transport.name;
+          attempt.mapped?.(effective);
           const connection = await this.connect({
             host: endpoint.host, port: endpoint.port, user: target.user, password: target.password, database: target.database,
             connectTimeout: attempt.remainingMs(), dateStrings: true, supportBigNumbers: true, bigNumberStrings: true,
           }, attempt.signal);
-          return { connection: { kind: "tcp", connection },
-            transport: endpoint.host === target.host && endpoint.port === target.port ? "direct" : transport.name };
+          return { connection: { kind: "tcp", connection }, transport: effective };
         } catch (error) { throw mysqlOperationError(error, "connect"); }
       },
       close: session => { if (session.kind === "tcp") destroyMysqlConnection(session.connection); },

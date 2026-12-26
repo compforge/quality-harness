@@ -260,9 +260,11 @@ export class RedisAccess implements RedisAccessApi {
       open: async (transport, attempt) => {
         if (transport.kind !== "tcp") throw new Error("Redis requires a TCP transport");
         const mapped = await transport.connect(endpoint, attempt);
+        const effective = mapped.host === endpoint.host && mapped.port === endpoint.port ? "direct" : transport.name;
+        attempt.mapped?.(effective);
         const connection = await this.connectionFactory(endpoint, mapped, { ...this.baseConfig, ...credentials, database,
           connectTimeoutMs: attempt.remainingMs(), signal: this.#signal, connectSignal: attempt.signal });
-        return { connection, transport: mapped.host === endpoint.host && mapped.port === endpoint.port ? "direct" : transport.name };
+        return { connection, transport: effective };
       },
       close: connection => connection.close(),
       retryReason: error => {
