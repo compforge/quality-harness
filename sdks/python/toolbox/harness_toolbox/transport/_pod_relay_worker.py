@@ -12,7 +12,7 @@ async def main():
     loop = asyncio.get_running_loop()
     reader = asyncio.StreamReader(limit=4096)
     await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer)
-    servers = []
+    servers = {}
     active = set()
 
     async def pipe(source, destination):
@@ -69,6 +69,12 @@ async def main():
             if request.get("heartbeat"):
                 continue
             identifier = request["id"]
+            if request.get("release"):
+                server = servers.pop(identifier, None)
+                if server is not None:
+                    server.close()
+                    await server.wait_closed()
+                continue
             try:
                 if len(servers) >= config["maxTargets"]:
                     raise ValueError("target limit")
@@ -76,7 +82,7 @@ async def main():
                 server = await asyncio.start_server(
                     lambda r, w, h=host, p=port: relay(r, w, h, p), "127.0.0.1", 0
                 )
-                servers.append(server)
+                servers[identifier] = server
                 print(
                     json.dumps({"id": identifier, "port": server.sockets[0].getsockname()[1]}),
                     flush=True,
@@ -89,7 +95,7 @@ async def main():
     except asyncio.TimeoutError:  # noqa: UP041 - worker supports Python 3.8
         pass
     finally:
-        for server in servers:
+        for server in servers.values():
             server.close()
         # Server.wait_closed also waits for active clients on newer Python.
         # Cancel relay tasks first, otherwise idle connections can prevent lease expiry.
@@ -97,7 +103,7 @@ async def main():
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        await asyncio.gather(*(server.wait_closed() for server in servers))
+        await asyncio.gather(*(server.wait_closed() for server in servers.values()))
 
 
 if __name__ == "__main__":

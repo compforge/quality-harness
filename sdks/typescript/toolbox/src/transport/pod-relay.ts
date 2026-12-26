@@ -1,4 +1,4 @@
-import { clientKey, type ClientProvider } from "@compforge/harness-common";
+import { clientKey, traceAccess, type ClientProvider } from "@compforge/harness-common";
 import type { KubernetesAccess } from "../kubernetes/access";
 
 import { KubectlExecutor, type Executor, type ExecTarget, type KubectlOptions } from "../kubernetes/executor";
@@ -177,6 +177,11 @@ export class PodRelayTransport extends Transport implements TcpTransport {
     if (!this.#input) throw new Error("Pod relay control channel unavailable");
     this.#input.enqueue(new TextEncoder().encode(`${JSON.stringify(value)}\n`));
   }
+  /**
+   * @spec Only a failed shared mapping releases its slot. A cancelled waiter leaves the mapping running.
+   * @case id=relay_mapping_retry,desc=`Forward fails at capacity`,expect=`A later connect shares one fresh mapping`
+   * @see {@link component://docs/toolbox.md}
+   */
   connect(endpoint: Endpoint, attempt?: ConnectionAttempt): Promise<Endpoint> {
     this.signal.throwIfAborted();
     this.#check();
@@ -187,16 +192,30 @@ export class PodRelayTransport extends Transport implements TcpTransport {
     let pending = this.#targets.get(key);
     if (!pending) {
       if (this.#targets.size >= this.options.maxTargets) return Promise.reject(new Error("Pod relay target limit reached"));
-      this.#startup ??= this.#start().catch(error => { this.#fail(error instanceof Error ? error : new Error("Pod relay startup failed")); throw error; });
-      pending = this.#connect(endpoint, this.#startup);
+      const startup = this.#startup ??= this.#start().catch(error => {
+        this.#fail(error instanceof Error ? error : new Error("Pod relay startup failed"));
+        throw error;
+      });
+      const id = ++this.#sequence;
+      pending = traceAccess("pod-relay.map", { mappingId: id }, () => this.#connect(endpoint, startup, id), this.#signal)
+        .catch(error => {
+          this.#releaseListener(id);
+          this.#targets.delete(key);
+          throw error;
+        });
       this.#targets.set(key, pending);
     }
     return raceSignal(pending, attempt ? AbortSignal.any([this.signal, attempt.signal]) : this.signal);
   }
-  async #connect(endpoint: Endpoint, startup: Promise<RelayPod>): Promise<Endpoint> {
+  #releaseListener(id: number): void {
+    // The helper processes release before the next listen, even if the port reply arrived late.
+    if (this.#failure) return;
+    try { this.#send({ id, release: true }); }
+    catch { this.#fail(new Error("Pod relay control channel closed")); }
+  }
+  async #connect(endpoint: Endpoint, startup: Promise<RelayPod>, id: number): Promise<Endpoint> {
     const pod = await startup;
     this.#check();
-    const id = ++this.#sequence;
     const remotePort = await new Promise<number>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(id); reject(new Error("Pod relay listener timed out"));

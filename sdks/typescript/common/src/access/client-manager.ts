@@ -9,8 +9,8 @@ interface Entry {
 }
 
 /**
- * @spec One root execution shares successful initialization per identity and closes clients at finalize.
- * @rule Failed cleanup poisons the identity and remains a root disposal error; it never permits retry.
+ * @spec Within one root, get shares initialization by clientKey and finalize closes the clients.
+ * @rule Failed cleanup blocks retries for that key and remains a root disposal error.
  */
 export class ClientManager {
   readonly #controller = new AbortController();

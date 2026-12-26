@@ -185,7 +185,9 @@ class PodRelayClient:
             or pod["metadata"].get("deletionTimestamp")
             or pod.get("status", {}).get("phase") != "Running"
         ):
-            raise ConnectionError("relay Pod was replaced or is terminating")
+            reason = "relay Pod was replaced or is terminating"
+            self._fail(reason)
+            raise ConnectionError(reason)
 
     async def _start(self, executable: str) -> None:
         assert self._instance is not None and self._container is not None
@@ -248,9 +250,13 @@ class PodRelayClient:
                     self._pid = int(message["pid"])
                     self._ready.set_result(None)
                 else:
-                    future = self._pending.get(message.get("id"))
-                    if future is None:
+                    identifier = message.get("id")
+                    if type(identifier) is not int or not 1 <= identifier <= self._next_id:
                         raise ValueError("unexpected control response")
+                    future = self._pending.get(identifier)
+                    if future is None:
+                        # A cancelled or timed-out request already queued its release.
+                        continue
                     if not future.done():
                         future.set_result(message)
             self._fail("relay control channel closed")
@@ -282,8 +288,21 @@ class PodRelayClient:
         except (ConnectionError, OSError):
             self._fail("relay heartbeat failed")
 
+    async def _release_listener(self, identifier: int) -> None:
+        # FIFO control messages release even a late listener before the next mapping.
+        if self._closed or self._failure:
+            return
+        try:
+            async with asyncio.timeout(self.source.startup_timeout_s):
+                await self._send({"id": identifier, "release": True})
+        except BaseException:
+            self._fail("relay listener release failed")
+            raise
+        LOG.debug("pod relay listener release queued: mapping_id=%d", identifier)
+
     @asynccontextmanager
     async def connect(self, target: Endpoint) -> AsyncIterator[Endpoint]:
+        """@spec A failed target setup releases only its listener for a later connect."""
         async with self._lock:
             if self._closed or self._failure or self._ready is None or not self._ready.done():
                 raise ConnectionError(self._failure or "relay is not active")
@@ -325,9 +344,7 @@ class PodRelayClient:
                             self._scope.push_async_exit(pending.pop_all())
                             cached = self._targets[key] = (remote_port, tunnel)
                     except BaseException:
-                        # The remote listener may already exist. Retiring this session
-                        # bounds unknown state rather than creating duplicate listeners.
-                        self._fail("relay target preparation failed")
+                        await self._release_listener(identifier)
                         raise
                     finally:
                         self._pending.pop(identifier, None)

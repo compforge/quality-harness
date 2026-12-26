@@ -180,9 +180,11 @@ HTTP pool; it bounds simultaneously open TCP sockets, including idle keep-alive 
 
 Only initialization probes may try another Python executable/candidate. The selected Pod UID is
 checked before and after helper startup and new tunnel preparation; Kubernetes exec/port-forward
-has no atomic UID precondition. Target listeners/tunnels are reused by logical host/port. A failed
-control channel or target preparation retires the session and closes known tunnels. It never
-falls back to a local route or replays business requests. Create a new root scope to reselect a relay.
+has no atomic UID precondition. Target listeners and tunnels are reused by logical host and port.
+A failed or cancelled mapping releases its listener before the helper handles another mapping.
+A later call can retry while other targets stay available. Losing the control channel retires
+the session and closes known tunnels. A new root scope can select another relay. Business requests
+are never replayed or routed directly as a fallback.
 
 HTTP clients close before the borrowed relay. Normal shutdown sends EOF, closes active connections
 and listeners, and reaps owned local processes. On a broken exec channel the helper expires after

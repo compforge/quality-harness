@@ -18,7 +18,11 @@ class DataSource(Identity, ClientProvider[C], Protocol[C]):
     """
 
     def id(self) -> str:
-        """Default to the complete access identity; consumers own result reuse."""
+        """Identify the resolved source and access scope independently of Service ownership.
+
+        The default uses client_key for both roles. A source may define a stable id across
+        different pool limits while keeping distinct client keys. Consumers own result reuse.
+        """
         return self.client_key
 
     # Backend implementation, not a source name or query-language dialect.

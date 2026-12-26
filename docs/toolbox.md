@@ -16,7 +16,7 @@ Python 位于 `sdks/python/toolbox`，独立分发为 `harness-toolbox`。
   Python Protocol / TypeScript interface 声明契约，具体实现提供后端与访问配置；
   `kind` 与身份的分工见下文 [DataSource、能力家族与后端 kind](#datasource能力家族与后端-kind)。
   可选 `description` 用于说明来源用途与数据范围，供能力发现和报告展示；不得包含凭据，也不参与客户端复用身份。
-- **ClientManager**：在一次根执行中按 ClientProvider key 复用初始化中的异步任务和成功的 Client。
+- **ClientManager**：在一次根执行中按 `clientKey` / `client_key` 复用初始化中的异步任务和成功的 Client。
   初始化失败完成清理后允许重试；结束时取消并等待进行中的初始化，再按依赖顺序逆序销毁。
   `get(provider)` 借用共享实例；`create(factory)` 每次创建可由 caller 提前销毁的实例，根结束时仍兜底回收。
 - **Transport**：选择和准备直连、端口转发、Pod relay 等有限的访问路径，拥有通道的创建、失效和关闭。
@@ -29,7 +29,7 @@ Transport 按需创建，直到根 Manager 结束才销毁。根取消先停止�
 
 调用方创建根 ClientManager，将 get/create 的受限视图传给嵌套或并发工作，并在根执行结束时统一 dispose。
 工厂依赖视图只提供 get；共享 Client 的借用者不能提前关闭它，需要独立寿命时使用 create。
-ClientProvider key 必须覆盖影响复用的协议、目标、配置与凭据；用 client_key / clientKey 生成摘要，
+客户端复用键必须覆盖影响复用的协议、目标、Transport、配置与凭据。用 `client_key` / `clientKey` 生成摘要，
 避免凭据出现在可观察 key 中。
 共享容量和策略在一个根执行中保持一致，不能用同一个 key 请求相互冲突的策略。
 
@@ -46,10 +46,14 @@ Client 是执行期稳定的协议操作入口；Transport 内部的 worker、�
 
 ### DataSource 身份
 
-DataSource 直接继承 Identity（`id()`），与 ClientProvider 的 `clientKey` / `client_key` 分工。
-具体 source 定义身份格式及访问等价范围；Service 归属和 description 不改变身份，凭据不能明文出现在 id 中。
-跨 Service 复用前先解析运行时配置，身份覆盖实际目标、凭据及访问上下文。
-现有 Toolbox source 保守地使用完整客户端配置 key 作为 id。
+`Identity.id()` 标识已解析的数据源及其访问范围。具体 source 定义等价条件，Service 归属和
+`description` 不参与判断，id 中禁止包含明文凭据。
+`ClientManager.get` 只读取 `ClientProvider.clientKey`（Python 为 `client_key`）。在同一个 Manager 中，
+相同的键表示调用方可以共用同一个运行时实例。每个 Transport 也按自己的配置生成复用键。
+
+两种等价条件一致时，`id()` 可以直接返回客户端复用键。若某个 source 的身份只取决于目标和访问范围，
+连接池上限从 4 改到 16 时可以保留同一 id，但必须生成不同的客户端复用键。两组客户端仍可借用同一个
+配置相同的 Pod relay。
 消费方只在明确的一次执行范围内、对相同操作及参数复用结果；身份相同不自动缓存读取或授权另一项操作。
 
 ### DataSource、能力家族与后端 kind
@@ -189,6 +193,11 @@ exec、get、logs 等能力。MySQL、Redis、HTTP 等协议客户端借用 Tran
 ServicePortForwarder。关闭借用者时保留共享隧道。`PodRelayTransport.provider(environment, options)`
 借用相同环境做 Pod 发现、exec 和指定 Pod 的端口转发。Relay 控制进程及其专用监听随 Relay 释放。
 独立构造的 Transport 仍自行管理通道。
+
+Pod relay 按逻辑 host 和 port 复用映射。单个目标准备失败时，本次调用返回错误，helper 按请求 ID
+释放监听，再处理后续映射请求。下一次独立调用可以重试，已就绪的其他目标仍可用。
+TypeScript 的并发调用共享建连过程，单个等待者取消只结束自己的等待。`pod-relay.map` span
+按实际映射尝试记录耗时和状态，仅携带本次 relay 内的映射序号。控制通道失效会终止整个 relay。
 
 ### 端口转发
 
