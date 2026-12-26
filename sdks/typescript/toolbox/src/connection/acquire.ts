@@ -1,3 +1,4 @@
+import { traceAccess } from "@compforge/harness-common";
 import { raceSignal } from "race-signal";
 import type { ClientLifecycle } from "../datasource";
 import { TimeoutError, ToolboxError } from "../errors";
@@ -6,6 +7,8 @@ export interface ConnectionAttempt {
   readonly signal: AbortSignal;
   /** Remaining mapping + handshake budget, not a fresh timeout for each phase. */
   remainingMs(): number;
+  /** Report the effective route before a handshake that may itself time out. */
+  mapped?(transport: string): void;
 }
 
 export interface Acquisition<R, C> {
@@ -30,10 +33,17 @@ export interface Acquisition<R, C> {
  * @see {@link component://docs/toolbox.md}
  * @case id=connection_mapping_cancel,desc=`Cancel while mapping a route`,expect=`Acquisition exits without a late handshake`
  */
-export async function acquireConnection<R extends { readonly name: string }, C>(
+export function acquireConnection<R extends { readonly name: string }, C>(
   routes: readonly R[], options: Acquisition<R, C>,
 ): Promise<C> {
   const budget = options.acquireTimeoutMs ?? options.connectTimeoutMs * routes.length;
+  return traceAccess("transport.acquire", { operation: options.name, routes: routes.length, timeoutMs: budget },
+    () => tryRoutes(routes, options, budget), options.signal);
+}
+
+async function tryRoutes<R extends { readonly name: string }, C>(
+  routes: readonly R[], options: Acquisition<R, C>, budget: number,
+): Promise<C> {
   if (!routes.length) throw new ToolboxError(`${options.name} requires a transport`, { kind: "invalid_argument" });
   if ([options.connectTimeoutMs, budget].some(value => !Number.isFinite(value) || value <= 0 || value > 2_147_483_647)) {
     throw new ToolboxError(`${options.name} timeouts must be positive milliseconds within timer range`, { kind: "invalid_argument" });
@@ -50,7 +60,8 @@ export async function acquireConnection<R extends { readonly name: string }, C>(
       if (performance.now() >= deadline) timeout.abort(timedOut(`${options.name} timed out after ${budget}ms`));
       signal.throwIfAborted();
       const attempt = new AbortController();
-      const end = Math.min(deadline, performance.now() + options.connectTimeoutMs);
+      const started = performance.now();
+      const end = Math.min(deadline, started + options.connectTimeoutMs);
       const expire = () => attempt.abort(timedOut(`${options.name} attempt timed out (${route.name})`));
       const attemptTimer = setTimeout(expire, Math.max(1, Math.ceil(end - performance.now())));
       const attemptSignal = AbortSignal.any([signal, attempt.signal]);
@@ -71,16 +82,29 @@ export async function acquireConnection<R extends { readonly name: string }, C>(
       };
       let result: { connection: C; transport: string };
       try {
-        const prepared = options.open(route, context).then(async value => {
-          candidate = value;
-          if (attemptSignal.aborted) {
-            await discard();
-            attemptSignal.throwIfAborted();
+        result = await traceAccess("connection.attempt", {
+          route: route.name, attempt: index + 1, timeoutMs: Math.ceil(end - started),
+        }, completion => {
+          if (completion) {
+            const mappingStarted = performance.now();
+            context.mapped = transport => {
+              completion.transport = transport;
+              completion.mappingMs = performance.now() - mappingStarted;
+            };
           }
-          return value;
-        });
-        options.onPending?.(prepared);
-        result = await raceSignal(prepared, attemptSignal);
+          const prepared = options.open(route, context).then(async value => {
+            candidate = value;
+            if (attemptSignal.aborted) {
+              await discard();
+              attemptSignal.throwIfAborted();
+            }
+            if (completion) completion.transport = value.transport;
+            return value;
+          });
+          options.onPending?.(prepared);
+          // The span follows the caller's wait. A late native connection belongs to rollback.
+          return raceSignal(prepared, attemptSignal);
+        }, options.signal);
       } catch (failure) {
         // Cancellation can win after open resolved but before its result was delivered.
         try { await discard(); }

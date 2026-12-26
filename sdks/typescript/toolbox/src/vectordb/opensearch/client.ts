@@ -221,6 +221,7 @@ export class OpenSearchClient implements ManagedClient, OpenSearchReadApi {
             const endpoint = await transport.connect({ host: original.hostname,
               port: Number(original.port || (original.protocol === "https:" ? 443 : 80)) }, attempt);
             attempt.signal.throwIfAborted();
+            attempt.mapped?.(transport.name);
             const url = new URL(original);
             url.hostname = endpoint.host;
             url.port = String(endpoint.port);
