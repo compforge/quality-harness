@@ -24,6 +24,7 @@ def relay_platform(monkeypatch):
         forwards=[],
         opened=0,
         block_forward=None,
+        fail_forward=False,
         python_missing=False,
         probe_count=0,
     )
@@ -76,6 +77,8 @@ def relay_platform(monkeypatch):
     async def forward(self, target):
         assert self.resource == "pod/relay-1"
         state.opened += 1
+        if state.fail_forward:
+            raise ConnectionError("temporary forward failure")
         if state.block_forward:
             state.block_forward.set()
             await asyncio.Event().wait()
@@ -220,6 +223,7 @@ async def test_replaced_uid_rejected_before_target_creation(relay_platform):
             async with relay.connect(Endpoint("localhost", 1234)):
                 pass
         assert not state.opened
+        assert "replaced" in relay.diagnostics["failure"]
     assert state.processes[0].returncode is not None
 
 
@@ -241,11 +245,31 @@ async def test_target_limit_and_dead_control_have_no_direct_fallback(relay_platf
     assert state.opened == 1
 
 
-async def test_cancel_during_target_forward_retires_helper_and_joins_tasks(relay_platform):
+async def test_failed_forward_releases_target_and_preserves_other_mappings(relay_platform):
+    """@case A new connect can retry at capacity with the same running helper."""
+    state = relay_platform
+    stable = Endpoint("localhost", 1234)
+    target = Endpoint("localhost", 1235)
+    async with ClientManager() as clients:
+        relay = await clients.get(replace(state.source, max_targets=2))
+        async with relay.connect(stable) as original:
+            state.fail_forward = True
+            with pytest.raises(ConnectionError, match="temporary forward failure"):
+                async with relay.connect(target):
+                    pytest.fail("failed mapping must not be published")
+            state.fail_forward = False
+            async with relay.connect(target), relay.connect(stable) as reused:
+                assert reused == original
+                assert state.opened == 3
+                assert len(state.processes) == 1
+    assert all(not tunnel.alive for tunnel in state.forwards)
+
+
+async def test_cancel_during_target_forward_releases_listener_and_joins_tasks(relay_platform):
     state = relay_platform
     state.block_forward = asyncio.Event()
     async with ClientManager() as clients:
-        relay = await clients.get(state.source)
+        relay = await clients.get(replace(state.source, max_targets=1))
 
         async def connect():
             async with relay.connect(Endpoint("localhost", 1234)):
@@ -256,7 +280,10 @@ async def test_cancel_during_target_forward_retires_helper_and_joins_tasks(relay
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        assert relay.diagnostics["failure"] == "relay target preparation failed"
+        assert relay.diagnostics["failure"] is None
+        state.block_forward = None
+        async with relay.connect(Endpoint("localhost", 1234)):
+            assert state.opened == 2
     assert state.processes[0].returncode is not None
     assert all(task.done() for task in relay._tasks)
 

@@ -5,7 +5,9 @@ import type { Service } from "../system/service.js";
 
 /**
  * A source of data; accessible environments implement ClientProvider directly.
- * @spec id identifies the resolved source and access identity, independently of Service ownership.
+ * @spec id() identifies the resolved source and access scope, independently of Service ownership.
+ * A source may return clientKey from id() when both equivalence rules coincide.
+ * The same source ID may require separate clients, for example with different pool limits.
  * @rule IDs must be stable and credential-free; result reuse remains consumer policy.
  * @spec kind is a nonempty, open backend identifier for consumer-owned query selection.
  */

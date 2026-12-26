@@ -26,7 +26,8 @@ class ClientProvider(Protocol[C]):
     """Keyed client construction, independent of data or environment semantics.
 
     @spec Both environment and data clients share lifecycle ownership.
-    @rule client_key covers implementation, target, credentials and capacity policy.
+    @rule Within one ClientManager, equal client_key values promise interchangeable clients.
+    Include implementation, target, credentials, transport and capacity policy in the key.
     Construction is pure; initialize owns I/O, and the root owns disposal.
     """
 

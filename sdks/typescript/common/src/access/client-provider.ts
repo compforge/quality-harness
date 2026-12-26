@@ -5,7 +5,9 @@ import type { ClientManager } from "./client-manager.js";
 /**
  * Keyed construction independent of data or environment semantics.
  * @spec Both environment access and data access share ClientManager ownership.
- * @rule Identity covers implementation, target, credentials and capacity policy.
+ * @rule Within one ClientManager, equal clientKey values promise interchangeable clients.
+ * Include implementation, target, credentials, transport and capacity policy in the key.
+ * @see {@link component://docs/toolbox.md}
  */
 export interface ClientProvider<C extends Client> {
   readonly clientKey: string;

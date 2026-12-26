@@ -85,6 +85,51 @@ test("one execution shares one relay across services and coalesces target initia
   expect(() => f.relay.connect({ host: "127.0.0.1", port: portA })).toThrow();
 });
 
+test("a failed mapping frees both target slots and concurrent retries share one forward", async () => {
+  const f = fixture();
+  const stable = { host: "first.test", port: 3306 };
+  const target = { host: "second.test", port: 3306 };
+  let attempts = 0;
+  const relay = new PodRelayTransport({ ...options, maxTargets: 2 }, {
+    executor: f.executor,
+    startForward: async args => {
+      attempts++;
+      if (attempts === 2) return { ok: false, reason: "temporary failure" };
+      return f.startForward(args);
+    },
+  });
+  try {
+    const existing = await relay.connect(stable);
+    const failed = await Promise.allSettled([relay.connect(target), relay.connect(target)]);
+    expect(failed.map(result => result.status)).toEqual(["rejected", "rejected"]);
+    expect(attempts).toBe(2);
+    expect(await relay.connect(stable)).toEqual(existing);
+    const [first, second] = await Promise.all([relay.connect(target), relay.connect(target)]);
+    expect(first).toEqual(second);
+    expect(attempts).toBe(3);
+    expect(f.stats().launches).toBe(1);
+    expect(f.stats().stops).toBe(0);
+  } finally {
+    await relay.dispose();
+    await f.relay.dispose();
+  }
+  expect(f.stats().stops).toBe(2);
+});
+
+test("cancelling one mapping waiter keeps the shared forward for other borrowers", async () => {
+  const f = fixture({ maxTargets: 1 });
+  const target = { host: "db.test", port: 3306 };
+  const controller = new AbortController();
+  try {
+    const cancelled = f.relay.connect(target, { signal: controller.signal, remainingMs: () => 1000 });
+    const other = f.relay.connect(target);
+    controller.abort(new Error("borrower stopped"));
+    await expect(cancelled).rejects.toThrow("borrower stopped");
+    expect(await f.relay.connect(target)).toEqual(await other);
+    expect(f.stats().forwards).toBe(1);
+  } finally { await f.relay.dispose(); }
+});
+
 test("target budget is shared across callers and input stays out of command strings", async () => {
   const f = fixture({ maxTargets: 1 });
   try {
