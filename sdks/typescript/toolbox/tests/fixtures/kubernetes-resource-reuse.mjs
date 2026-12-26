@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KubernetesClient } from "../../dist/kubernetes/client.js";
+import { KubernetesAccess } from "../../dist/kubernetes/access.js";
 import { KubeConfig } from "@kubernetes/client-node";
 import { KubectlExecutor } from "../../dist/kubernetes/executor.js";
 
@@ -80,7 +80,7 @@ writeFileSync(kubeconfig, JSON.stringify({ apiVersion: "v1", kind: "Config", "cu
 const kube = { namespace: "first", kubeconfig };
 const executor = new KubectlExecutor(kube);
 executor.run = () => { throw new Error("Unexpected kubectl fallback"); };
-const client = new KubernetesClient(kube, undefined, executor);
+const client = new KubernetesAccess(kube, undefined, executor);
 try {
   await client.initialize();
   const list = namespace => client.inNamespace(namespace).list({ apiVersion: "v1", resource: "pods" });

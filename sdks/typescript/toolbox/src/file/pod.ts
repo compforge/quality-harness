@@ -1,11 +1,11 @@
 import { posix } from "node:path";
 import { clientKey, FileDataSource, type ClientManager, type ClientProvider, type FileReadOptions } from "@compforge/harness-common";
-import type { KubernetesClient } from "../kubernetes/client";
+import type { KubernetesAccess } from "../kubernetes/access";
 import { FileError } from "../errors";
 import { BoundedFileClient, fileClientOptions, filePaths, type FileClientOptions, type FileCaptureSink } from "./client";
 
 export interface PodFileTarget { namespace: string; pod: string; container: string }
-export type PodFileAccess = Pick<KubernetesClient, "initialize" | "dispose" | "exec">;
+export type PodFileAccess = Pick<KubernetesAccess, "initialize" | "dispose" | "exec">;
 
 // One indexed base64 record per file, including a fixed-width head exit status suffix.
 // Paths are positional arguments, never shell source. No temporary files or remote writes are needed.

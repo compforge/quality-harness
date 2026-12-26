@@ -156,6 +156,17 @@ tries HTTP/HTTPS when the target has no explicit scheme. Authentication, TLS ver
 The OpenSearch 3.6 adapter balances request accounting when request construction throws synchronously, so SDK close
 does not poll forever. A Node child-process regression verifies natural exit after this failure without process.exit().
 
+### TypeScript 环境、通道与数据源
+
+`KubernetesEnvironment` 描述环境并提供 `KubernetesAccess`。它与 Transport、数据客户端都遵守
+Client 生命周期，根 ClientManager 按依赖顺序创建并逆序释放。Pod 文件和日志直接借用环境的
+exec、get、logs 等能力。MySQL、Redis、HTTP 等协议客户端借用 Transport，负责建立协议会话。
+
+`ServicePortForwardTransport.provider(environment, namespace)` 复用环境按 namespace 持有的
+ServicePortForwarder。关闭借用者时保留共享隧道。`PodRelayTransport.provider(environment, options)`
+借用相同环境做 Pod 发现、exec 和指定 Pod 的端口转发。Relay 控制进程及其专用监听随 Relay 释放。
+独立构造的 Transport 仍自行管理通道。
+
 ### 端口转发
 
 TypeScript ServicePortForwardTransport 共享同一 namespace 的发现结果与转发；一个 borrower 取消不影响其它 borrower。
@@ -256,7 +267,7 @@ S3 失败的 `S3Error.toJSON()` 附带 `request` 诊断：最后观察到的阶�
 
 ## Kubernetes
 
-TypeScript 的根 `KubernetesClient` 直接提供 `get(ref)` / `list(query)`，返回资源对象和结构化
+TypeScript 的根 `KubernetesAccess` 直接提供 `get(ref)` / `list(query)`，返回资源对象和结构化
 `KubernetesError`。查询声明 API version 与 resource 的 REST 复数名，适用于内置资源与 CRD；
 不解析 kubectl argv，不把 API 结果转换成 stdout/stderr。列表保留分页 metadata，调用方显式选择
 后续页。根客户端使用配置的 namespace，查询可覆盖；`inNamespace()` 返回固定 namespace 的借用视图。
@@ -267,7 +278,7 @@ TypeScript 的根 `KubernetesClient` 直接提供 `get(ref)` / `list(query)`，�
 TLS/代理身份变化时旧池待在途读取结束后回收。期限覆盖排队、认证与响应读取，根客户端关闭时取消
 在途任务并销毁池。借用视图没有关闭权，外部注入的资源读取器由其创建方管理。
 
-创建 TypeScript 客户端时可传 `new KubernetesClient({ kubeconfig, namespace, useCache: true })`。
+创建 TypeScript 客户端时可传 `new KubernetesAccess({ kubeconfig, namespace, useCache: true })`。
 `useCache` 默认为 false，适合一次性查询。启用后，首次完整 list 按 API 资源、namespace 和 selectors
 启动分页 LIST/WATCH。同一范围的并发首读共享首轮完整 LIST，各自取得独立副本。LIST 完成后、WATCH 建连中的新查询等待本次建连结果。普通断线从最后处理的 resourceVersion
 续接，版本过期时重新 LIST。缓存就绪后 list 返回独立副本；同步失败或连接中断时自动直读远端。等待与兜底共用调用方的期限，取消单次读取不影响后台同步；
@@ -347,9 +358,20 @@ stderr 有界收集。取消、超时或协议断流会退役当前 worker，后
 
 ### 日志采集
 
-PodLogClient 以物理 Pod/container 身份及绝对时间窗口共享采集源，向并发和晚到的消费者回放原始日志。
-相对窗口或缺少实例身份的请求不能复用。消费者保有独立过滤与原始文件；根并发池和字节预算只约束真实
-网络采集，不约束本地回放。容量、预算和访问期限显式传入，不将某个产品的现场默认值作为通用策略。
+TypeScript Common 的 [LogDataSource](../sdks/typescript/common/src/access/log.ts) 提供
+`LogClient<Target>`。数据源确定访问身份，Target 定位后端的物理实例。客户端通过
+`capture(target, options)` 顺序交付记录并返回覆盖状态。读取期间的记录需结合最终状态解释。
+`unavailable` 表示无法作为该实例的证据，`partial` 表示覆盖不完整，完整读取也可能没有命中。
+
+Toolbox 的 `LogCaptureSession` 在一个数据源内按实例、绝对起止时间、tail、字节和超时限制共享快照。
+RFC3339 窗口包含两端，比较精度为纳秒。缺少边界、缺少稳定实例身份或有独立取消信号时单独读取。
+同一次根执行的各来源共享并发池和字节预算，只有实际读取占用额度。回放保留原始顺序和覆盖状态，
+每个消费者独立处理记录。没有可靠时间的记录原样保留，查询指定窗口时标记覆盖不完整。
+
+`PodLogDataSource` 借用环境访问对象，使用相同的集群认证配置读取 Pod 状态和日志流。
+读取前后核验 Pod UID 及当前或上次退出的容器 ID。两次观测可发现替换，无法保证原子快照。
+
+[TypeScript 示例](../sdks/typescript/toolbox/README.md#log-sources) 给出了完整调用方式。
 
 ### Secret DataSource
 
@@ -366,7 +388,7 @@ Client 返回所选 UTF-8 值、missingKeys、resourceVersion 和 observedAt，�
 ### Compute evidence
 
 TypeScript `kubernetes/compute` exposes two read-only collectors over the existing ResourceAccess.
-They do not construct clients or close borrowed transports. `KubernetesClient.clusterResources()`
+They do not construct clients or close borrowed transports. `KubernetesAccess.clusterResources()`
 provides an explicit root view, while existing get/list and namespace views keep their default scope.
 
 ```ts

@@ -1,13 +1,13 @@
 import type { WorkloadInstance } from "@compforge/harness-common";
 import { KubernetesError, type ErrorKind } from "../errors";
-import type { KubernetesClient } from "./client";
+import type { KubernetesAccess } from "./access";
 import type { ResourceAccess, ResourceRequestOptions } from "./resources";
 
 export interface KubernetesEnvironmentAccess {
   /** Explicit cluster-scoped resource view; Pod requests supply their namespace, Node requests do not. */
   resources: Pick<ResourceAccess, "get">;
   /** Borrow the caller's authorized exec channel; this function never creates or disposes a client. */
-  exec: KubernetesClient["exec"];
+  exec: KubernetesAccess["exec"];
 }
 export interface KubernetesEnvironmentIssue {
   source: "pod" | "pod.ip_forward" | "node" | `node.${string}`;

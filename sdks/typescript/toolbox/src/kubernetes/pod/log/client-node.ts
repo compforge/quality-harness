@@ -1,5 +1,5 @@
 /// <reference path="../../node-fetch.d.ts" />
-import { logTimestampNanos } from "./timestamp";
+import { logTimestampNanos } from "../../../log/timestamp";
 import { parseDuration } from "../../../duration";
 import { closeSync, openSync, writeSync } from "node:fs";
 import { joinURL } from "ufo";
@@ -88,12 +88,13 @@ function logCommand(namespace: string, request: PodLogRequest): string[] {
  * client-node 提供 kubeconfig/auth/TLS；日志 client 自己持有 fetch 的 AbortController，才能在
  * 响应头尚未返回时也执行 idle/hard timeout，并把已到手的字节保留为 partial evidence。
  */
-class ClientNodeLogTransport {
-  private readonly kubeConfig = new KubeConfig();
+export class ClientNodeLogTransport {
+  private readonly kubeConfig: KubeConfig;
   private readonly policy: ClientNodeLogPolicy;
   private readonly initializationError?: string;
 
-  constructor(private readonly options: ClientNodePodLogOptions) {
+  constructor(private readonly options: ClientNodePodLogOptions, kubeConfig?: KubeConfig) {
+    this.kubeConfig = kubeConfig ?? new KubeConfig();
     this.policy = { ...DEFAULT_CLIENT_NODE_LOG_POLICY, ...options.policy };
     try {
       if (this.policy.idleTimeoutMs < 1 || this.policy.hardTimeoutMs < 1) {
@@ -102,6 +103,7 @@ class ClientNodeLogTransport {
       if (!Number.isInteger(this.policy.maxAttempts) || this.policy.maxAttempts < 1) {
         throw new Error("Pod Log maxAttempts 必须是正整数");
       }
+      if (kubeConfig) return;
       if (options.kubeconfig) this.kubeConfig.loadFromFile(options.kubeconfig);
       else this.kubeConfig.loadFromDefault();
       if (options.context) this.kubeConfig.setCurrentContext(options.context);
@@ -374,9 +376,15 @@ class ClientNodeLogTransport {
       response.body.on("error", () => undefined);
       for await (const raw of response.body) {
         const chunk = raw instanceof Uint8Array ? raw : Buffer.from(raw);
+        const remaining = input.request.limitBytes === undefined ? undefined : input.request.limitBytes - bytesRead;
         bytesRead += chunk.byteLength;
         resetIdleTimer();
-        consume(decoder.decode(chunk, { stream: true }));
+        consume(decoder.decode(chunk.subarray(0, remaining), { stream: true }));
+        // Some API servers exceed limitBytes by a full line. Charge the wire bytes, keep only complete lines.
+        if (!windowComplete && remaining !== undefined && chunk.byteLength >= remaining) {
+          controller.abort();
+          return { ok: true, retryable: false, timedOut: false, statusCode: response.status, bytesRead, lastTimestamp };
+        }
         if (windowComplete) {
           // Closing the HTTP stream is normal completion of the requested window, not a retryable abort.
           controller.abort();

@@ -15,6 +15,10 @@ try {
 }
 ```
 
+A `LogDataSource<Target>` supplies a `LogClient<Target>`. Each capture streams records to its own
+consumer and returns a final coverage status. The backend defines its target type. Missing timestamps
+remain unknown. See the [Toolbox log example](../toolbox/README.md#log-sources).
+
 A ClientProvider clientKey identifies the complete configuration and access policy. Equal keys share client
 initialization, not query results. Use clientKey to hash configuration without exposing credentials.
 ServiceDataSource associates a shared Service (or a consumer extension) with a source without changing its key.

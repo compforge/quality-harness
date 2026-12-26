@@ -1,3 +1,5 @@
+import { clientKey, type ClientProvider } from "@compforge/harness-common";
+import type { KubernetesAccess } from "../kubernetes/access";
 import { Transport } from "./lifecycle";
 import type { Endpoint, TcpTransport, TransportPath } from "./index";
 import { raceSignal } from "race-signal";
@@ -15,10 +17,24 @@ export class ServicePortForwardTransport extends Transport implements TcpTranspo
   readonly kind = "tcp";
   readonly name = "port-forward";
   #initialization?: Promise<void>;
-  #forwarder?: ServicePortForwarder;
+  #forwarder?: Pick<ServicePortForwarder, "forward" | "activeForwards">;
+  #owned?: ServicePortForwarder;
+
+  /** Borrow the environment's discovery snapshot and tunnels for the selected namespace. */
+  static provider(environment: ClientProvider<Pick<KubernetesAccess, "initialize" | "dispose" | "forwarding">>,
+    namespace: string): ClientProvider<ServicePortForwardTransport> {
+    return {
+      clientKey: clientKey("service-forward", { access: environment.clientKey, namespace }),
+      createClient: (clients, signal) => new ServicePortForwardTransport({ namespace, signal }, {
+        acquire: async () => (await clients.get(environment)).forwarding(namespace),
+      }),
+    };
+  }
 
   constructor(private readonly options: KubectlOptions & { namespace: string; signal?: AbortSignal;
-    onDiagnostic?: (line: string) => void }, private readonly dependencies?: { executor?: Executor; startForward?: StartPortForward }) {
+    onDiagnostic?: (line: string) => void }, private readonly dependencies?: {
+      executor?: Executor; startForward?: StartPortForward; acquire?: () => ReturnType<KubernetesAccess["forwarding"]>;
+    }) {
     super([], options.signal);
   }
 
@@ -26,8 +42,12 @@ export class ServicePortForwardTransport extends Transport implements TcpTranspo
   override initialize(): Promise<void> {
     this.signal.throwIfAborted();
     const pending = this.#initialization ??= (async () => {
-      this.#forwarder = await ServicePortForwarder.create(this.dependencies?.executor ?? new KubectlExecutor(this.options),
-        { ...this.options, signal: this.resourceSignal }, this.dependencies?.startForward);
+      if (this.dependencies?.acquire) this.#forwarder = await this.dependencies.acquire();
+      else {
+        this.#owned = await ServicePortForwarder.create(this.dependencies?.executor ?? new KubectlExecutor(this.options),
+          { ...this.options, signal: this.resourceSignal }, this.dependencies?.startForward);
+        this.#forwarder = this.#owned;
+      }
       this.signal.throwIfAborted();
     })();
     return raceSignal(pending, this.signal);
@@ -44,7 +64,7 @@ export class ServicePortForwardTransport extends Transport implements TcpTranspo
   }
 
   protected override async close(): Promise<void> {
-    await this.#initialization?.catch(() => {});
-    await this.#forwarder?.dispose();
+    if (!this.dependencies?.acquire) await this.#initialization?.catch(() => {});
+    await this.#owned?.dispose();
   }
 }

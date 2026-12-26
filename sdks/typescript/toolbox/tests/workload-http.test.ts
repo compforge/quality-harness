@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { KubernetesClient } from "../src/kubernetes/client";
+import { KubernetesAccess } from "../src/kubernetes/access";
 import type { Workload } from "@compforge/harness-common";
 
 test("native resource access preserves HTTP errors, namespace, UID and timeout/byte budgets", async () => {
@@ -28,7 +28,7 @@ test("native resource access preserves HTTP errors, namespace, UID and timeout/b
     contexts: [{ name: "fixture", context: { cluster: "fixture", user: "fixture" } }],
     users: [{ name: "fixture", user: {} }],
   }));
-  const client = new KubernetesClient({ namespace: "default", kubeconfig },
+  const client = new KubernetesAccess({ namespace: "default", kubeconfig },
     undefined, undefined, { concurrency: 1, timeoutMs: 100, maxBytes: 1024 });
   const workload: Workload = { platform: "kubernetes", name: "api", namespace: "selected",
     location: { kind: "labels", labels: { app: "api" } } };

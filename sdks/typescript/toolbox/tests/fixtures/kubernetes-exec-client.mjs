@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { KubernetesClient } from '../../dist/kubernetes/client.js';
-const client = new KubernetesClient({ kubeconfig: process.argv[2], namespace: 'demo' });
+import { KubernetesAccess } from '../../dist/kubernetes/access.js';
+const client = new KubernetesAccess({ kubeconfig: process.argv[2], namespace: 'demo' });
 try {
   if (process.argv[3] === 'unsupported') {
     await assert.rejects(client.exec('demo', { pod: 'pod' }, ['once']), { kind: 'unsupported_operation' });

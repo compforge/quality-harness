@@ -3,4 +3,4 @@ export type { ServicePodListResult, PodLogRequest, PodLogCaptureStatus, PodLogRe
 export { KubectlPodLogAccess } from "./kubectl";
 export { ClientNodePodLogAccess, DEFAULT_CLIENT_NODE_LOG_POLICY } from "./client-node";
 export type { ClientNodeFetch, ClientNodeLogPolicy, ClientNodePodLogOptions } from "./client-node";
-export { logTimestampNanos } from "./timestamp";
+export { logTimestampNanos } from "../../../log/timestamp";

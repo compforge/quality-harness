@@ -81,7 +81,7 @@ function usage(value: Resource): ComputeUsage {
 
 /**
  * @spec Cluster reads are independent: forbidden Nodes/metrics are coverage gaps, not cluster-health failures.
- * @rule access must be an explicit cluster-scoped view, e.g. KubernetesClient.clusterResources().
+ * @rule access must be an explicit cluster-scoped view, e.g. KubernetesAccess.clusterResources().
  * No namespace fallback, client creation or cleanup occurs here.
  */
 export async function collectClusterCompute(access: ResourceAccess, options: ComputeOptions): Promise<ClusterCompute> {

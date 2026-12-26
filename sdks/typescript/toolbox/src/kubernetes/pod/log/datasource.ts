@@ -1,20 +1,25 @@
-import { clientKey, type DataSource, type ClientManager } from "../../../datasource";
+import { LogDataSource, clientKey, type ClientProvider, type ClientManager } from "@compforge/harness-common";
 import type { ConcurrencyPool } from "../../../concurrency";
-import { PodLogClient } from "./client";
-import type { PodLogByteBudget, PodLogCapturePolicy } from "./capture-plan";
+import { PodLogClient, type PodLogAccess, type PodLogTarget } from "./client";
+import { LogCaptureSession, type LogByteBudget } from "../../../log";
 
-/** Target identity is separate from each Pod/container snapshot identity. Limits belong to the root caller. */
-export class PodLogDataSource implements DataSource<PodLogClient> {
+export type { PodLogAccess, PodLogTarget } from "./client";
+export { PodLogClient } from "./client";
+
+/** Access and limits identify the client. A Pod incarnation identifies a single capture. */
+export class PodLogDataSource extends LogDataSource<PodLogTarget, PodLogClient> {
   readonly kind = "kubernetes_pod_log";
   readonly clientKey: string;
   constructor(
-    target: { kubeconfig?: string; context?: string; namespace: string },
+    private readonly access: ClientProvider<PodLogAccess>,
     private readonly pool: ConcurrencyPool,
-    private readonly budget: PodLogByteBudget,
-    private readonly policy: PodLogCapturePolicy,
-  ) { this.clientKey = clientKey("pod-log", target); }
-  id(): string { return this.clientKey; }
-  createClient(_clients: Pick<ClientManager, "get">, signal: AbortSignal): PodLogClient {
-    return new PodLogClient(this.pool, signal, this.policy, this.budget);
+    private readonly budget: LogByteBudget,
+  ) {
+    super();
+    this.clientKey = clientKey("pod-log", { access: access.clientKey, concurrency: pool.concurrency, maxTotalBytes: budget.maxBytes });
+  }
+
+  createClient(clients: Pick<ClientManager, "get">, signal: AbortSignal): PodLogClient {
+    return new PodLogClient(new LogCaptureSession(this.pool, this.budget, signal), () => clients.get(this.access));
   }
 }

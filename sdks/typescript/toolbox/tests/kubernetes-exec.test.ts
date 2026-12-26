@@ -4,7 +4,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { KubernetesClient } from "../src/kubernetes/client";
+import { KubernetesAccess } from "../src/kubernetes/access";
 
 async function fixture(action: (socket: WebSocket, url: URL) => void, concurrency = 1, maxBytes = 1024, timeoutMs = 2000) {
   const root = mkdtempSync(join(tmpdir(), "kubernetes-exec-"));
@@ -23,7 +23,7 @@ async function fixture(action: (socket: WebSocket, url: URL) => void, concurrenc
   writeFileSync(kubeconfig, JSON.stringify({ apiVersion: "v1", kind: "Config", "current-context": "fixture",
     contexts: [{ name: "fixture", context: { cluster: "fixture", user: "fixture" } }],
     clusters: [{ name: "fixture", cluster: { server: `http://127.0.0.1:${address.port}` } }], users: [{ name: "fixture", user: {} }] }));
-  const client = new KubernetesClient({ kubeconfig, namespace: "demo" }, undefined, undefined, { timeoutMs, concurrency, maxBytes });
+  const client = new KubernetesAccess({ kubeconfig, namespace: "demo" }, undefined, undefined, { timeoutMs, concurrency, maxBytes });
   return { client, requests, ws, close: async () => {
     await client.dispose(); for (const socket of ws.clients) socket.terminate();
     await new Promise<void>(resolve => ws.close(() => resolve()));
