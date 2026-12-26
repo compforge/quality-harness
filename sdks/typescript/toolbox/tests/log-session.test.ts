@@ -30,7 +30,7 @@ test("structured records keep unknown time and multiline content across independ
   } finally { await session.dispose(); }
 });
 
-test("budget waits honor deadlines, return unused bytes and isolate caller cancellation", async () => {
+test("budget waits honor parent deadlines, return unused bytes and isolate caller cancellation", async () => {
   const budget = new LogByteBudget(10);
   const session = new LogCaptureSession(new ConcurrencyPool(2), budget, new AbortController().signal);
   await session.initialize();
@@ -38,8 +38,8 @@ test("budget waits honor deadlines, return unused bytes and isolate caller cance
   const read = async () => { reads++; return { captureStatus: "complete" as const, bytesRead: 1 }; };
   try {
     const reserved = await budget.reserve(10);
-    const expired = await session.capture("one", { ...options, timeoutMs: 15 }, read);
-    expect(expired).toMatchObject({ captureStatus: "unavailable", reason: "timeout" });
+    const expired = await session.capture("one", { ...options, signal: AbortSignal.timeout(25) }, read);
+    expect(expired).toMatchObject({ captureStatus: "unavailable", reason: "timeout", timeoutStage: "budget" });
     const cancel = new AbortController();
     const waiting = session.capture("one", { ...options, signal: cancel.signal }, read);
     cancel.abort(new Error("caller stopped"));
@@ -71,4 +71,52 @@ test("windows compare nanoseconds, retain untimed evidence and make incomplete c
     expect(records.map(r => r.message)).toEqual(["start", "end", "unknown"]);
     expect(result).toMatchObject({ captureStatus: "partial", reason: "unknown_timestamp" });
   } finally { await session.dispose(); }
+});
+
+for (const stage of ["queue", "budget"]) {
+  // @case Waiting longer than the read timeout must still allow an immediate read.
+  test(stage + " wait does not consume the read timeout", async () => {
+    const pool = new ConcurrencyPool(1);
+    const budget = new LogByteBudget(10);
+    const session = new LogCaptureSession(pool, budget, new AbortController().signal);
+    await session.initialize();
+    const reserved = stage === "budget" ? await budget.reserve(10) : 0;
+    const blocker = stage === "queue" ? pool.run(() => Bun.sleep(80)) : Bun.sleep(80);
+    try {
+      const result = session.capture("target", { ...options, timeoutMs: 15 },
+        async () => ({ captureStatus: "complete", bytesRead: 1 }));
+      await blocker;
+      if (reserved) budget.settle(reserved, 0);
+      const capture = await result;
+      expect(capture.captureStatus).toBe("complete");
+      expect(stage === "queue" ? capture.queueMs : capture.budgetWaitMs).toBeGreaterThanOrEqual(15);
+      expect(capture.readMs).toBeDefined();
+    } finally { await session.dispose(); }
+  });
+}
+
+test("a read deadline aborts the active request and preserves reported bytes", async () => {
+  const session = new LogCaptureSession(new ConcurrencyPool(1), new LogByteBudget(10), new AbortController().signal);
+  await session.initialize();
+  try {
+    const result = await session.capture("target", { ...options, timeoutMs: 15 }, async ({ signal }) => {
+      await new Promise(resolve => signal!.addEventListener("abort", resolve, { once: true }));
+      return { captureStatus: "partial", bytesRead: 3 };
+    });
+    expect(result).toMatchObject({ captureStatus: "unavailable", reason: "timeout", timeoutStage: "read", bytesRead: 3 });
+    expect(result.readMs).toBeDefined();
+  } finally { await session.dispose(); }
+});
+
+test("a parent deadline can expire before a slot opens without starting a read", async () => {
+  const pool = new ConcurrencyPool(1);
+  const session = new LogCaptureSession(pool, new LogByteBudget(10), new AbortController().signal);
+  await session.initialize();
+  const blocker = pool.run(() => Bun.sleep(100));
+  try {
+    const result = await session.capture("target", { ...options, signal: AbortSignal.timeout(15) },
+      async () => { throw new Error("unexpected read"); });
+    expect(result).toMatchObject({ captureStatus: "unavailable", timeoutStage: "queue", bytesRead: 0 });
+    expect(result.readMs).toBeUndefined();
+  } finally { await blocker; await session.dispose(); }
 });

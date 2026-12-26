@@ -55,36 +55,63 @@ export class LogCaptureSession implements Client {
 
   async #bounded(options: LogCaptureOptions,
     read: (bounded: LogCaptureOptions) => Promise<LogCaptureResult>): Promise<LogCaptureResult> {
-    const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), options.timeoutMs);
-    const signal = AbortSignal.any([this.#signal, deadline.signal, ...(options.signal ? [options.signal] : [])]);
+    const parent = options.signal ? AbortSignal.any([this.#signal, options.signal]) : this.#signal;
+    const queued = performance.now();
+    let acquired: number | undefined;
+    // @rule Only the parent deadline spans admission. A slow sibling cannot spend this read's timeout.
     try {
       return await this.pool.run<LogCaptureResult>(async () => {
-        const reserved = await this.budget.reserve(options.maxBytes, signal);
-        if (!reserved) return { captureStatus: "unavailable", reason: "total_byte_budget", bytesRead: 0 };
+        acquired = performance.now();
+        const reserved = await this.budget.reserve(options.maxBytes, parent);
+        const started = performance.now();
+        const waits = { queueMs: Math.round(acquired - queued), budgetWaitMs: Math.round(started - acquired) };
+        if (!reserved) return { ...waits, captureStatus: "unavailable", reason: "total_byte_budget", bytesRead: 0 };
+        const deadline = new AbortController();
+        const timer = setTimeout(() => deadline.abort(), options.timeoutMs);
+        const signal = AbortSignal.any([parent, deadline.signal]);
         let used = 0;
         try {
-          signal.throwIfAborted();
+          parent.throwIfAborted();
           // A failing backend may have used all reserved bytes before losing the response.
           used = reserved;
-          const result = await read({ ...options, signal, maxBytes: reserved });
-          if (!Number.isSafeInteger(result.bytesRead) || result.bytesRead < 0) throw new RangeError("Invalid log byte count");
-          used = result.bytesRead;
-          if (deadline.signal.aborted) return { ...result, captureStatus: "unavailable", reason: "timeout" };
-          if (result.captureStatus === "complete" && used > reserved) {
-            return { ...result, captureStatus: "partial", reason: "byte_limit" };
+          let result: LogCaptureResult;
+          try {
+            result = await read({ ...options, signal, maxBytes: reserved });
+            if (!Number.isSafeInteger(result.bytesRead) || result.bytesRead < 0) throw new RangeError("Invalid log byte count");
+            used = result.bytesRead;
+          } catch (error) {
+            if (!deadline.signal.aborted && !parentTimedOut(parent)) throw error;
+            result = { captureStatus: "unavailable", bytesRead: 0 };
           }
-          return result;
-        } finally { this.budget.settle(reserved, used); }
-      }, signal);
+          const timing = { ...waits, readMs: Math.round(performance.now() - started) };
+          if (deadline.signal.aborted || parentTimedOut(parent)) {
+            return { ...result, ...timing, captureStatus: "unavailable", reason: "timeout", timeoutStage: "read" };
+          }
+          if (result.captureStatus === "complete" && used > reserved) {
+            return { ...result, ...timing, captureStatus: "partial", reason: "byte_limit" };
+          }
+          return { ...result, ...timing, timeoutStage: result.reason === "timeout" ? "read" : result.timeoutStage };
+        } finally {
+          clearTimeout(timer);
+          this.budget.settle(reserved, used);
+        }
+      }, parent);
     } catch (error) {
-      if (!deadline.signal.aborted) throw error;
-      return { captureStatus: "unavailable", reason: "timeout", bytesRead: 0 };
-    } finally { clearTimeout(timer); }
+      if (!parentTimedOut(parent)) throw error;
+      const now = performance.now();
+      return { captureStatus: "unavailable", reason: "timeout", bytesRead: 0,
+        timeoutStage: acquired === undefined ? "queue" : "budget",
+        queueMs: Math.round((acquired ?? now) - queued),
+        budgetWaitMs: acquired === undefined ? undefined : Math.round(now - acquired) };
+    }
   }
 
   dispose() {
     this.#controller.abort();
     return this.#replay.dispose();
   }
+}
+
+function parentTimedOut(signal: AbortSignal): boolean {
+  return signal.aborted && (signal.reason?.name === "TimeoutError" || signal.reason?.kind === "timeout");
 }

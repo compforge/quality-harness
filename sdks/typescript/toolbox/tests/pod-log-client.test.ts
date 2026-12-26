@@ -35,7 +35,7 @@ test("absolute window precision, namespace, instance and read options identify a
   const { manager, source, reads } = fixture();
   try {
     const logs = await manager.get(source("first"));
-    await logs.capture(target, options);
+    expect((await logs.capture(target, options)).readStarted).toBeTrue();
     expect((await logs.capture(target, { ...options, sinceTime: "2026-09-10T08:00:00+08:00" })).reused).toBeTrue();
     const variants: [PodLogTarget, LogCaptureOptions][] = [
       [{ ...target, namespace: "other" }, options],
@@ -46,7 +46,7 @@ test("absolute window precision, namespace, instance and read options identify a
     ];
     for (const [instance, input] of variants) expect((await logs.capture(instance, input)).reused).toBeFalsy();
     expect(() => logs.capture({ ...target, uid: "" }, options)).toThrow("identity");
-    expect((await logs.capture({ ...target, containerId: "restarted" }, options)).reason).toBe("instance_changed");
+    expect(await logs.capture({ ...target, containerId: "restarted" }, options)).toMatchObject({ reason: "instance_changed", readStarted: false });
     expect(reads).toHaveLength(variants.length + 1);
   } finally { await manager.dispose(); }
 });

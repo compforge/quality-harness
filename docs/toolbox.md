@@ -362,11 +362,14 @@ TypeScript Common 的 [LogDataSource](../sdks/typescript/common/src/access/log.t
 `LogClient<Target>`。数据源确定访问身份，Target 定位后端的物理实例。客户端通过
 `capture(target, options)` 顺序交付记录并返回覆盖状态。读取期间的记录需结合最终状态解释。
 `unavailable` 表示无法作为该实例的证据，`partial` 表示覆盖不完整，完整读取也可能没有命中。
+已确认没有适用目标时用 `skipped`，缺少身份或权限仍为 `unavailable`。
 
 Toolbox 的 `LogCaptureSession` 在一个数据源内按实例、绝对起止时间、tail、字节和超时限制共享快照。
 RFC3339 窗口包含两端，比较精度为纳秒。缺少边界、缺少稳定实例身份或有独立取消信号时单独读取。
 同一次根执行的各来源共享并发池和字节预算，只有实际读取占用额度。回放保留原始顺序和覆盖状态，
-每个消费者独立处理记录。没有可靠时间的记录原样保留，查询指定窗口时标记覆盖不完整。
+每个消费者独立处理记录。单次 `timeoutMs` 在获得槽位和字节预算后开始计时，全程受父级 signal 约束。
+`queueMs`、`budgetWaitMs`、`readMs` 记录各阶段耗时，超时由 `timeoutStage` 标识。
+Pod 客户端通过 `readStarted` 标识是否已调用日志接口，复用结果沿用原始耗时。没有可靠时间的记录原样保留，查询指定窗口时标记覆盖不完整。
 
 `PodLogDataSource` 借用环境访问对象，使用相同的集群认证配置读取 Pod 状态和日志流。
 读取前后核验 Pod UID 及当前或上次退出的容器 ID。两次观测可发现替换，无法保证原子快照。
