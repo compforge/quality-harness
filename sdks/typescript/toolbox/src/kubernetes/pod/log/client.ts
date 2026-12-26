@@ -44,10 +44,13 @@ export class PodLogClient implements LogClient<PodLogTarget> {
   async #read(target: PodLogTarget, options: LogCaptureOptions): Promise<LogCaptureResult> {
     const access = this.#access!;
     let bytesRead = 0;
+    let readStarted = false;
     try {
       if (!await sameInstance(access, target, options.signal)) {
-        return { captureStatus: "unavailable", reason: "instance_changed", bytesRead };
+        return { captureStatus: "unavailable", reason: "instance_changed", bytesRead, readStarted };
       }
+      options.signal?.throwIfAborted();
+      readStarted = true;
       const result = await access.logs(target.namespace, {
         pod: target.pod, container: target.container, previous: target.previous,
         sinceTime: options.sinceTime, untilTime: options.untilTime, tail: options.tail,
@@ -62,12 +65,12 @@ export class PodLogClient implements LogClient<PodLogTarget> {
       }, options.signal);
       bytesRead = result.bytesRead;
       if (result.captureStatus !== "unavailable" && !await sameInstance(access, target, options.signal)) {
-        return { captureStatus: "unavailable", reason: "instance_changed", bytesRead };
+        return { captureStatus: "unavailable", reason: "instance_changed", bytesRead, readStarted };
       }
-      return { captureStatus: result.captureStatus, reason: result.reason, bytesRead };
+      return { captureStatus: result.captureStatus, reason: result.reason, bytesRead, readStarted };
     } catch (error) {
-      if (options.signal?.aborted) return { captureStatus: "unavailable", reason: "cancelled", bytesRead };
-      return { captureStatus: "unavailable", reason: error instanceof Error ? error.message : String(error), bytesRead };
+      if (options.signal?.aborted) return { captureStatus: "unavailable", reason: "cancelled", bytesRead, readStarted };
+      return { captureStatus: "unavailable", reason: error instanceof Error ? error.message : String(error), bytesRead, readStarted };
     }
   }
 

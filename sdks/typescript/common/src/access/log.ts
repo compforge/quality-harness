@@ -16,13 +16,21 @@ export interface LogCaptureOptions {
   readonly untilTime?: string;
   readonly tail?: number;
   readonly maxBytes: number;
+  /** Starts when both a concurrency slot and bytes are available. Use signal for the overall deadline. */
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
   readonly onRecord: (record: LogRecord) => void;
 }
 
 export interface LogCaptureResult {
-  readonly captureStatus: "complete" | "partial" | "unavailable";
+  readonly captureStatus: "complete" | "partial" | "unavailable" | "skipped";
+  /** Elapsed phases of the shared capture. An absent readMs means no backend callback ran. */
+  readonly queueMs?: number;
+  readonly budgetWaitMs?: number;
+  readonly readMs?: number;
+  readonly timeoutStage?: "queue" | "budget" | "read";
+  /** A backend may reject an instance before the log request is sent. */
+  readonly readStarted?: boolean;
   readonly reason?: string;
   /** Network bytes charged to this consumer. Replaying a snapshot costs zero. */
   readonly bytesRead: number;

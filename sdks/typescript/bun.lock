@@ -7,7 +7,7 @@
     },
     "common": {
       "name": "@compforge/harness-common",
-      "version": "0.10.4",
+      "version": "0.11.0",
       "devDependencies": {
         "@types/bun": "latest",
         "@types/node": "^22",
@@ -311,7 +311,9 @@
 
     "@aws-sdk/token-providers/@smithy/core": ["@smithy/core@3.40.0", "", { "dependencies": { "@smithy/types": "^4.20.0", "tslib": "^2.6.2" } }, "sha512-DssGno52pzZ5m6RlDtyKuBIpZNPg9pqgs0CnNDKz9IatxCsmvNmJNn5Zn6rf77MthZo9wf89OvZFhTY/RwxhxQ=="],
 
-    "@compforge/perf-harness/@compforge/harness-toolbox": ["@compforge/harness-toolbox@file:toolbox", { "dependencies": { "@aws-sdk/client-s3": "3.1133.0", "@aws-sdk/s3-request-presigner": "3.1133.0", "@compforge/harness-common": "^0.10.0", "@kubernetes/client-node": "1.4.0", "@opensearch-project/opensearch": "3.6.0", "@redis/client": "6.1.0", "@smithy/core": "3.34.1", "@smithy/node-http-handler": "4.12.1", "mysql2": "3.23.1", "node-fetch": "2.7.0", "race-signal": "2.0.2", "ufo": "1.6.4", "ws": "8.21.3" }, "devDependencies": { "@types/bun": "latest", "@types/node": "^22", "@types/node-fetch": "2.6.13", "@types/ws": "^8.18.1", "typescript": "^5.6.0" } }],
+    "@compforge/perf-harness/@compforge/harness-common": ["@compforge/harness-common@0.10.4", "", {}, "sha512-aTH3iOTNdpHQAq0AHUXCMlZG03vRmpX5Ut5EPLJIX7gdl18WfhSLFGnX/J6yQziDFV1FB4bNSF4eOP+v9K5goA=="],
+
+    "@compforge/perf-harness/@compforge/harness-toolbox": ["@compforge/harness-toolbox@file:toolbox", { "dependencies": { "@aws-sdk/client-s3": "3.1133.0", "@aws-sdk/s3-request-presigner": "3.1133.0", "@compforge/harness-common": "^0.11.0", "@kubernetes/client-node": "1.4.0", "@opensearch-project/opensearch": "3.6.0", "@redis/client": "6.1.0", "@smithy/core": "3.34.1", "@smithy/node-http-handler": "4.12.1", "js-yaml": "4.3.2", "mysql2": "3.23.1", "node-fetch": "2.7.0", "race-signal": "2.0.2", "ufo": "1.6.4", "ws": "8.21.3" }, "devDependencies": { "@types/bun": "latest", "@types/js-yaml": "4.0.9", "@types/node": "^22", "@types/node-fetch": "2.6.13", "@types/ws": "^8.18.1", "typescript": "^5.6.0" } }],
 
     "@compforge/spec-case/typescript": ["typescript@6.0.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
@@ -326,6 +328,8 @@
     "@types/stream-buffers/@types/node": ["@types/node@24.19.2", "", { "dependencies": { "undici-types": ">=7.24.0 <7.24.7" } }, "sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ=="],
 
     "@types/ws/@types/node": ["@types/node@24.19.2", "", { "dependencies": { "undici-types": ">=7.24.0 <7.24.7" } }, "sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ=="],
+
+    "@compforge/perf-harness/@compforge/harness-toolbox/@compforge/harness-common": ["@compforge/harness-common@workspace:common"],
 
     "@kubernetes/client-node/@types/node/undici-types": ["undici-types@7.24.6", "", {}, "sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg=="],
 
