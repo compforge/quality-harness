@@ -1,7 +1,7 @@
 {
   "name": "@compforge/harness-toolbox",
   "license": "MIT",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "description": "Shared infrastructure clients, transports and bounded data capture",
   "type": "module",
   "scripts": {
@@ -10,6 +10,14 @@
     "build": "bun scripts/build.ts && tsc -p tsconfig.build.json"
   },
   "exports": {
+    "./log": {
+      "types": "./dist/log/index.d.ts",
+      "import": "./dist/log/index.js"
+    },
+    "./kubernetes/access": {
+      "types": "./dist/kubernetes/access.d.ts",
+      "import": "./dist/kubernetes/access.js"
+    },
     "./duration": {
       "types": "./dist/duration.d.ts",
       "import": "./dist/duration.js"
@@ -94,10 +102,6 @@
       "types": "./dist/kubernetes/apparmor.d.ts",
       "import": "./dist/kubernetes/apparmor.js"
     },
-    "./kubernetes/client": {
-      "types": "./dist/kubernetes/client.d.ts",
-      "import": "./dist/kubernetes/client.js"
-    },
     "./kubernetes/compute": {
       "types": "./dist/kubernetes/compute.d.ts",
       "import": "./dist/kubernetes/compute.js"
@@ -117,10 +121,6 @@
     "./kubernetes/executor": {
       "types": "./dist/kubernetes/executor.d.ts",
       "import": "./dist/kubernetes/executor.js"
-    },
-    "./kubernetes/pod/log/capture-plan": {
-      "types": "./dist/kubernetes/pod/log/capture-plan.d.ts",
-      "import": "./dist/kubernetes/pod/log/capture-plan.js"
     },
     "./kubernetes/pod": {
       "types": "./dist/kubernetes/pod/index.d.ts",
@@ -194,7 +194,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "3.1133.0",
     "@aws-sdk/s3-request-presigner": "3.1133.0",
-    "@compforge/harness-common": "^0.10.2",
+    "@compforge/harness-common": "^0.10.4",
     "@kubernetes/client-node": "1.4.0",
     "@opensearch-project/opensearch": "3.6.0",
     "@redis/client": "6.1.0",

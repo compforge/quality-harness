@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { collectClusterCompute, collectWorkloadCompute, parseComputeQuantity, type ComputeOptions } from "../src/kubernetes/compute";
 import { podCompute, summarizePods } from "../src/kubernetes/compute-quantity";
-import { KubernetesClient } from "../src/kubernetes/client";
+import { KubernetesAccess } from "../src/kubernetes/access";
 import { kubernetesHttpError } from "../src/errors";
 import type { Resource, ResourceAccess } from "../src/kubernetes/resources";
 import type { WorkloadInstance } from "@compforge/harness-common";
@@ -63,7 +63,7 @@ test("finished Pods retain inventory but do not reserve capacity; pending demand
 
 test("cluster view explicitly omits namespace while normal client retains default scope", async () => {
   const calls: unknown[] = [];
-  const client = new KubernetesClient({ namespace: "ns" }, undefined, undefined, undefined, {
+  const client = new KubernetesAccess({ namespace: "ns" }, undefined, undefined, undefined, {
     ...access(), async list(query, opts) { calls.push([query.namespace, opts?.signal]); return { items: [] }; },
   });
   await client.list({ apiVersion: "v1", resource: "pods" });

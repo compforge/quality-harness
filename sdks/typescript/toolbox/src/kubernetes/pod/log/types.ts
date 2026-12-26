@@ -1,3 +1,4 @@
+import type { LogCaptureResult } from "@compforge/harness-common";
 import type { ExecResult } from "../../executor";
 import type { KubernetesPod } from "../index";
 
@@ -29,16 +30,10 @@ export interface PodLogRequest {
   collectStdout?: boolean;
 }
 
-export type PodLogCaptureStatus = "complete" | "partial" | "unavailable";
+export type PodLogCaptureStatus = LogCaptureResult["captureStatus"];
 
-export interface PodLogResult extends ExecResult {
-  /** complete=完整读完；partial=保留了部分证据；unavailable=没有取得可用日志。 */
-  captureStatus: PodLogCaptureStatus;
-  reason?: string;
-  bytesRead: number;
+export interface PodLogResult extends ExecResult, LogCaptureResult {
   attempts: number;
-  /** Replayed from another capture in this root execution; bytesRead only charges the owner. */
-  reused?: boolean;
 }
 
 /** Pod 枚举与日志读取能力；调用方决定采哪个 Pod，infra 决定如何通过 Kubernetes 采。 */

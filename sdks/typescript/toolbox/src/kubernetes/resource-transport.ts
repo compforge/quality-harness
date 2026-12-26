@@ -1,4 +1,6 @@
 /// <reference path="./node-fetch.d.ts" />
+import { ClientNodeLogTransport } from "./pod/log/client-node";
+import type { PodLogRequest } from "./pod/log/types";
 import { KubeConfig } from "@kubernetes/client-node";
 import type { Agent } from "node:http";
 import type { Readable } from "node:stream";
@@ -51,6 +53,11 @@ export class KubernetesResourceTransport implements ResourceAccess {
     }
     this.#signal = AbortSignal.any([signal, this.#controller.signal]);
     this.#pool = new ConcurrencyPool(limits.concurrency);
+  }
+
+  /** Streams use the environment's authentication context, with a separate log capacity budget. */
+  logs(namespace: string, request: PodLogRequest, signal: AbortSignal) {
+    return new ClientNodeLogTransport({ namespace, signal }, this.#config).capture(request);
   }
 
   async get(ref: ResourceRef, options?: ResourceRequestOptions): Promise<Resource> {

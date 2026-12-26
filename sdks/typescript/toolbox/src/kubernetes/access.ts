@@ -1,6 +1,8 @@
 import { KubernetesExecTransport } from "./exec-transport";
+import type { PodLogRequest } from "./pod/log/types";
 import type { Client } from "../client";
 import { KubectlExecutor, type Executor, type ExecTarget, type RunOptions } from "./executor";
+import { startPortForward } from "./port-forward";
 import { ServicePortForwarder } from "./service/port-forward";
 import type { KubernetesEndpoint } from "./endpoint";
 import type { Workload, WorkloadInstance } from "@compforge/harness-common";
@@ -11,14 +13,14 @@ import { KubernetesResourceTransport, type KubernetesConnectionOptions } from ".
 import { resolveWorkload } from "./workload";
 import { KubernetesError } from "../errors";
 
-export interface KubernetesClientOptions extends KubernetesConnectionOptions {
+export interface KubernetesAccessOptions extends KubernetesConnectionOptions {
   namespace: string;
   /** Keep complete list queries synchronized via WATCH. Defaults to direct API reads. */
   useCache?: boolean;
 }
 
 /** Owns cluster transports; protocol callers borrow this client without closing it. */
-export class KubernetesClient implements Client {
+export class KubernetesAccess implements Client {
   readonly #controller = new AbortController();
   readonly signal: AbortSignal;
   readonly #executors = new Map<string, Executor>();
@@ -28,10 +30,10 @@ export class KubernetesClient implements Client {
   #disposal?: Promise<void>;
   #exec?: KubernetesExecTransport;
   readonly #injectedExecutor?: Executor;
-  #resources?: ResourceAccess;
+  readonly #resources?: ResourceAccess;
   #transport?: KubernetesResourceTransport;
 
-  constructor(private readonly kube: KubernetesClientOptions, signal?: AbortSignal, executor?: Executor,
+  constructor(private readonly kube: KubernetesAccessOptions, signal?: AbortSignal, executor?: Executor,
     private readonly resourceLimits: ResourceLimits = { timeoutMs: 30_000, concurrency: 4, maxBytes: 8 * 1024 * 1024 },
     resources?: ResourceAccess) {
     this.#injectedExecutor = executor;
@@ -53,7 +55,11 @@ export class KubernetesClient implements Client {
   }
 
   #resourceAccess(): ResourceAccess {
-    return this.#resources ??= this.#transport = new KubernetesResourceTransport(this.kube, this.signal, this.resourceLimits);
+    return this.#resources ?? this.#api();
+  }
+
+  #api() {
+    return this.#transport ??= new KubernetesResourceTransport(this.kube, this.signal, this.resourceLimits);
   }
 
   #executor(namespace: string): Executor {
@@ -93,7 +99,7 @@ export class KubernetesClient implements Client {
       const request = this.#options(options);
       request.signal?.throwIfAborted();
       const access = this.#resourceAccess();
-      if (!this.kube.useCache || !this.#transport || query.limit !== undefined || query.continue !== undefined) {
+      if (!this.kube.useCache || !this.#transport || access !== this.#transport || query.limit !== undefined || query.continue !== undefined) {
         return access.list(query, request);
       }
       if (options?.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0)) {
@@ -126,25 +132,42 @@ export class KubernetesClient implements Client {
       list: (query, options) => this.list({ ...query, namespace }, options),
     };
   }
+  logs(namespace: string, request: PodLogRequest, signal?: AbortSignal) {
+    return this.#track(() => this.#api().logs(namespace, request,
+      signal ? AbortSignal.any([this.signal, signal]) : this.signal));
+  }
+
   exec(namespace: string, target: ExecTarget, command: string[], options?: RunOptions) {
     return this.#track(() => this.#injectedExecutor && namespace === this.kube.namespace
       ? this.#injectedExecutor.exec(target, command, this.#options(options))
       : (this.#exec ??= new KubernetesExecTransport(this.kube, this.signal, this.resourceLimits))
         .exec(namespace, target, command, this.#options(options)));
   }
-  forward(namespace: string, target: KubernetesEndpoint) {
+  /** A relay owns its dedicated listener. It cannot share or invalidate a Service tunnel. */
+  openPodForward(namespace: string, pod: string, remotePort: number, options: { signal: AbortSignal; timeoutMs: number }) {
+    return this.#track(() => startPortForward({ ...this.kube, namespace, target: { kind: "pod", name: pod },
+      remotePort, timeoutMs: options.timeoutMs, signal: AbortSignal.any([this.signal, options.signal]) }));
+  }
+
+  /** Namespace-scoped borrowers cannot close shared tunnels. */
+  forwarding(namespace: string): Promise<Pick<ServicePortForwarder, "activeForwards" | "forward">> {
     return this.#track(async () => {
+      if (!namespace.trim()) throw new KubernetesError("Forward namespace is required", { kind: "invalid_argument" });
       let pending = this.#forwarders.get(namespace);
       if (!pending) {
-        pending = ServicePortForwarder.create(this.#executor(namespace), { ...this.kube, namespace });
+        pending = ServicePortForwarder.create(this.#executor(namespace), { ...this.kube, namespace, signal: this.#controller.signal });
         this.#forwarders.set(namespace, pending);
         void pending.catch(() => { if (this.#forwarders.get(namespace) === pending) this.#forwarders.delete(namespace); });
       }
       const forwarder = await pending;
       this.signal.throwIfAborted();
-      return forwarder.forward(target);
+      return forwarder;
     });
   }
+  forward(namespace: string, target: KubernetesEndpoint) {
+    return this.#track(async () => (await this.forwarding(namespace)).forward(target));
+  }
+
   dispose(): Promise<void> {
     return this.#disposal ??= (async () => {
       this.#controller.abort(new Error("Kubernetes client disposed"));
@@ -152,7 +175,7 @@ export class KubernetesClient implements Client {
       this.#caches.clear();
       const results = await Promise.allSettled([...this.#forwarders.values()].map(async pending => {
         const forwarder = await pending.catch(() => undefined);
-        forwarder?.stop();
+        await forwarder?.dispose();
       }));
       this.#forwarders.clear();
       this.#transport?.dispose();

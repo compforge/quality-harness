@@ -18,7 +18,8 @@ toolbox/
 ├── src/transport/       # TCP、端口转发与 Pod Python 路径
 ├── src/kubernetes/compute* # 集群/实例 CPU、内存与独立采集覆盖
 ├── src/kubernetes/      # 资源 get/list、根 HTTP 连接池、exec/forward
-├── src/kubernetes/pod/  # Pod 模型与选择；log/ 拥有日志契约、adapter 和有界采集
+├── src/kubernetes/pod/  # Pod 模型与选择；log/ 负责实例校验和 Pod 日志协议适配
+├── src/log/             # 跨后端的日志预算、窗口、采集与有界回放
 ├── src/kubernetes/service/ # Kubernetes Service 识别、Pod 选择与端口转发
 ├── src/file/            # 本机及 Pod 文件来源、有界读取与取消
 ├── src/db/mysql/          # MySQL 原生与 Pod 协议执行
@@ -45,7 +46,7 @@ toolbox/
 - 发布内容只有构建后的 ESM、类型声明和 README；测试运行于 Bun，独立包 smoke 必须在 Node 下验证。
 - Kubernetes 资源使用 get/list 和结构化错误；namespace 视图借用根 HTTP transport，不解析命令 argv。
   认证按请求刷新，连接池由 transport 持有；期限覆盖排队，TLS 身份变化后旧池待在途请求结束再回收。
-- Workload 解析复用 KubernetesClient 生命周期，不过滤实例就绪状态；平台错误转换为 KubernetesError，
+- Workload 解析复用 KubernetesAccess 生命周期，不过滤实例就绪状态；平台错误转换为 KubernetesError，
   不能把访问失败当作空实例列表。common 的本地开发 override 不替代发布依赖，先发布 common 再发布 toolbox。
 
 公开 subpath 显式声明在 package.json；构建只以这些入口出包，内部 helper 不随文件布局成为 API。

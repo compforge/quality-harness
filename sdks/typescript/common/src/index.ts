@@ -21,6 +21,7 @@ export type { Product } from "./system/product.js";
 export * from "./system/knowledge.js";
 export type { Identity } from "./identity.js";
 export * from "./access/file.js";
+export * from "./access/log.js";
 export * from "./system/resource.js";
 export * from "./json.js";
 export * from "./summary.js";

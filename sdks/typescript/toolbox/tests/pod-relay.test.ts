@@ -32,7 +32,7 @@ function fixture(overrides: Partial<PodRelayOptions> = {}) {
     expect(args.target).toEqual({ kind: "pod", name: "helper" });
     return { ok: true, value: { target: args.target!, localPort: args.remotePort, command: [], stop: () => { stops++; } } };
   };
-  return { relay: new PodRelayTransport({ ...options, ...overrides }, { executor, startForward }), executor,
+  return { relay: new PodRelayTransport({ ...options, ...overrides }, { executor, startForward }), executor, startForward,
     remote, stats: () => ({ discoveries, probes, launches, forwards, stops }) };
 }
 async function listen(server: Server): Promise<number> {
@@ -141,4 +141,25 @@ test("remote lease expires without heartbeat even while stdin remains open", asy
   expect(result.ok).toBe(true);
   expect(result.stdout).toContain('"ready": true');
   expect(result.durationMs).toBeLessThan(2000);
+});
+
+test("a managed relay uses its environment for discovery, exec and its own Pod listener", async () => {
+  const f = fixture();
+  const root = new ClientManager();
+  const env = { clientKey: "sample", createClient: () => ({
+    async initialize() {}, async dispose() {},
+    async list() { return JSON.parse((await f.executor.run(["get", "pods"])).stdout); },
+    async exec(ns: string, ...args: Parameters<Executor["exec"]>) {
+      expect(ns).toBe("test");
+      return f.executor.exec(...args);
+    },
+    async openPodForward(namespace: string, pod: string, remotePort: number) {
+      return f.startForward({ namespace, target: { kind: "pod", name: pod }, remotePort });
+    },
+  }) };
+  try {
+    const relay = await root.get(PodRelayTransport.provider(env, options));
+    expect((await relay.connect({ host: "127.0.0.1", port: 8099 })).port).toBeGreaterThan(0);
+  } finally { await root.dispose(); await f.relay.dispose(); }
+  expect(f.stats()).toEqual({ discoveries: 1, probes: 1, launches: 1, forwards: 1, stops: 1 });
 });

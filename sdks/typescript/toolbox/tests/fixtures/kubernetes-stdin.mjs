@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { KubernetesClient } from '../../dist/kubernetes/client.js';
+import { KubernetesAccess } from '../../dist/kubernetes/access.js';
 
 // @case stdin-eof-compat: stdin never starts a native session against an incompatible server.
 const root = mkdtempSync(join(tmpdir(), 'toolbox-stdin-'));
@@ -40,7 +40,7 @@ if (mode === 'wait') {
 }
 `, { mode: 0o700 });
 process.env.PATH = `${root}:${process.env.PATH}`;
-const client = new KubernetesClient({ kubeconfig: config, context: 'fixture', namespace: 'demo' }, undefined, undefined,
+const client = new KubernetesAccess({ kubeconfig: config, context: 'fixture', namespace: 'demo' }, undefined, undefined,
   { timeoutMs: 3000, concurrency: 1, maxBytes: 1024 });
 const target = { pod: 'pod', container: 'app' };
 const exec = (mode, opts = {}) => client.exec('other', target, [mode], { stdin: '', ...opts });
@@ -98,7 +98,7 @@ try {
   const proxyConfig = JSON.parse(readFileSync(config, 'utf8'));
   proxyConfig.clusters[0].cluster['proxy-url'] = 'http://127.0.0.1:1';
   writeFileSync(config, JSON.stringify(proxyConfig));
-  const cliClient = new KubernetesClient({ kubeconfig: config, namespace: 'demo' });
+  const cliClient = new KubernetesAccess({ kubeconfig: config, namespace: 'demo' });
   try {
     const result = await cliClient.exec('demo', target, ['echo'], { stdin: 'proxied' });
     assert.equal(result.stdout, 'proxied');

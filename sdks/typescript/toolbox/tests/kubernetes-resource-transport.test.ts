@@ -6,7 +6,12 @@ import { createServer as createHttpsServer } from "node:https";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KubernetesClient } from "../src/kubernetes/client";
+import { ClientManager, LogDataSource, type LogRecord } from "@compforge/harness-common";
+import { KubernetesEnvironment } from "../src/kubernetes/environment";
+import { PodLogDataSource } from "../src/kubernetes/pod/log/datasource";
+import { ConcurrencyPool } from "../src/concurrency";
+import { LogByteBudget } from "../src/log/index";
+import { KubernetesAccess } from "../src/kubernetes/access";
 import { KubectlExecutor, type ExecResult } from "../src/kubernetes/executor";
 
 
@@ -49,7 +54,7 @@ async function fixture(tls = false, useCache?: boolean) {
   const executor = new KubectlExecutor(kube);
   executor.run = async () => { fallbacks++; return result(); };
   executor.exec = async () => { fallbacks++; return result(); };
-  const client = new KubernetesClient(kube, undefined, executor, { concurrency: 1, maxBytes: 1024, timeoutMs: 1000 });
+  const client = new KubernetesAccess(kube, undefined, executor, { concurrency: 1, maxBytes: 1024, timeoutMs: 1000 });
   await client.initialize();
   return {
     client, requests, kubeconfig, executor,
@@ -421,4 +426,54 @@ test("a failed watch reconnects from the last good event; closing the client can
     expect((await pending).message).toContain("disposed");
     expect(() => f.client.list(pods)).toThrow("disposed");
   } finally { await f.dispose(); }
+});
+
+test("one environment serves Pod identity and log streams, replays verified reads and detects replacement", async () => {
+  const server = await fixture();
+  const clients = new ClientManager();
+  const limits = { concurrency: 1, maxBytes: 4096, timeoutMs: 2000 };
+  const environment = new KubernetesEnvironment("sample", { namespace: "first", kubeconfig: server.kubeconfig }, limits);
+  const source = new PodLogDataSource(environment, new ConcurrencyPool(1), new LogByteBudget(2048));
+  const target = { namespace: "second", pod: "worker", uid: "uid", container: "app", containerId: "one" };
+  const records: LogRecord[] = [];
+  const options = { sinceTime: "2026-01-01T00:00:00Z", untilTime: "2026-01-01T00:00:02Z",
+    maxBytes: 512, timeoutMs: 2000, onRecord: (record: LogRecord) => records.push(record) };
+  let id = "one", replace = false, reads = 0;
+  server.respond = (request, response) => {
+    const url = new URL(request.url!, "http://fixture");
+    if (url.pathname.endsWith("/log")) {
+      reads++;
+      if (replace) id = "replacement";
+      response.end("2026-01-01T00:00:01.000000001Z first line\n2026-01-01T00:00:03Z beyond window\n");
+    } else response.end(JSON.stringify({ metadata: { uid: "uid" }, status: {
+      containerStatuses: [{ name: "app", containerID: id, lastState: { terminated: { containerID: "old" } } }],
+    } }));
+  };
+  try {
+    expect(source).toBeInstanceOf(LogDataSource);
+    const logs = await clients.get(source);
+    const result = await logs.capture(target, options);
+    expect(result.captureStatus).toBe("complete");
+    expect(records).toEqual([{ timestamp: "2026-01-01T00:00:01.000000001Z", message: "first line" }]);
+    expect(server.requests.map(r => r.path.split("?")[0])).toEqual(["", "/log", ""].map(
+      suffix => "/api/v1/namespaces/second/pods/worker" + suffix));
+    expect(server.requests[1]!.path).toContain("limitBytes=512");
+    expect(await logs.capture(target, { ...options, sinceTime: "2026-01-01T08:00:00+08:00" }))
+      .toMatchObject({ captureStatus: "complete", reused: true, bytesRead: 0 });
+    expect(records).toHaveLength(2);
+    expect(server.requests).toHaveLength(3);
+    expect(await logs.capture({ ...target, uid: "wrong" }, options)).toMatchObject({ reason: "instance_changed" });
+    expect(reads).toBe(1);
+    expect((await logs.capture({ ...target, previous: true, containerId: "old" }, options)).captureStatus).toBe("complete");
+    expect(server.requests.some(r => r.path.includes("previous=true"))).toBe(true);
+    records.length = 0;
+    expect(await logs.capture(target, { ...options, maxBytes: 12 }))
+      .toMatchObject({ captureStatus: "partial", reason: "byte_limit" });
+    expect(records).toEqual([]);
+    replace = true;
+    const changed = await logs.capture(target, { ...options, tail: 1 });
+    expect(changed).toMatchObject({ captureStatus: "unavailable", reason: "instance_changed" });
+    expect(changed.bytesRead).toBeGreaterThan(0);
+    expect(reads).toBe(4);
+  } finally { await clients.dispose(); await server.dispose(); }
 });

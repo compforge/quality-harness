@@ -43,7 +43,7 @@ try {
 
 For direct access to a Kubernetes Service, create the shared route with
 `await DirectTransport.forService(kube, { name: "api", namespace: "app" })`, where
-`kube` is the target environment's KubernetesClient. Use the logical Service URL
+`kube` is the target environment's KubernetesAccess. Use the logical Service URL
 in HttpClient. The route reads the Service once and dials its ClusterIP on the
 configured Service port, preserving HTTP Host and TLS identity. Services without
 a ClusterIP (headless or ExternalName) retain their configured hostname. A failed
@@ -117,7 +117,7 @@ cleanup, and diagnostics own sampling policy and collected observations.
 
 ## Kubernetes resources
 
-Borrow a root `KubernetesClient` through `KubernetesEnvironment` and `ClientManager`. Use
+Borrow a root `KubernetesAccess` through `KubernetesEnvironment` and `ClientManager`. Use
 `get(ref)` and `list(query)` for resource reads; `inNamespace(namespace)` binds a borrowed view
 to a namespace without creating a second client or pool:
 
@@ -149,12 +149,12 @@ Explicit pages and individual object reads always go to the API.
 
 Native resource access uses kubeconfig authentication, TLS and explicit `proxy-url`. It does not
 select transports based on shell proxy environment variables. `exec` and `forward` are separate
-streaming operations; their implementation does not intercept resource reads. `KubernetesClient`
+streaming operations; their implementation does not intercept resource reads. `KubernetesAccess`
 has no `run(argv)` method. Concurrency remains caller-configured rather than inferred from pool size.
 
 ## Workload discovery
 
-Borrow a KubernetesClient through KubernetesEnvironment and the shared ClientManager lifecycle, then call
+Borrow a KubernetesAccess through KubernetesEnvironment and the shared ClientManager lifecycle, then call
 `client.resolveWorkload(workload, environmentId)`. The ID is a stable target identity from your
 environment registry, not a display name or kubeconfig path. The Workload's namespace overrides the client's default.
 Resource, Service selector and labels locations return all matching Pod incarnations without
@@ -240,8 +240,11 @@ closes owned clients when the caller finishes. Protocol clients take configurati
 and one `Transport`; the transport selects and prepares access paths. `clients.create(factory)` creates
 a fresh client that its caller may close early; transports acquired with `get` stay alive until root disposal.
 
-For shared port-forwarding, register a `ServicePortForwardTransport` once per cluster/namespace, then pass the
-borrowed transport to each protocol client. Closing an OpenSearch client leaves the forward available to the next
+Use `await clients.get(ServicePortForwardTransport.provider(environment, namespace))` to share discovery
+and tunnels with `KubernetesAccess.forward`. For an in-cluster TCP relay use
+`await clients.get(PodRelayTransport.provider(environment, options))`. The relay borrows access for Pod
+discovery and exec and owns its dedicated listeners. Both providers share the environment with data
+clients. Standalone constructors remain available when the caller supplies its own execution paths. Closing an OpenSearch client leaves the forward available to the next
 OpenSearch, MySQL, Redis or S3 client; root disposal closes the clients before stopping the forward processes.
 Borrower cancellation only stops that borrower's wait. Exited forwards are recreated on the next acquisition.
 Transport mapping changes the dial address, while protocol clients retain the original Host, TLS and signing identity.
@@ -272,10 +275,48 @@ Callers own credentials, authorization, query semantics, capacity and timeouts. 
 TCP or a Python-capable Pod; the latter needs PyMySQL. Transport fallback occurs only when
 establishing a connection, never by replaying a failed SQL operation. Pod inputs use stdin.
 
-Pod log capture shares an identical Pod/container instance and absolute time window once per
-client, while consumers filter independently and retain their own raw copies. Supply an explicit
-capture policy, shared concurrency pool and byte budget; the package does not choose product
-limits. Temporary capture files live until client disposal.
+## Log sources
+
+A `PodLogDataSource` borrows access through the environment. Supply the UID and runtime container ID
+from discovery. For `previous: true`, use the terminated container ID. Check the final status before
+attributing any streamed records to the target.
+
+```ts
+import { ClientManager, type LogRecord } from "@compforge/harness-common";
+import { ConcurrencyPool } from "@compforge/harness-toolbox/concurrency";
+import { LogByteBudget } from "@compforge/harness-toolbox/log";
+import { KubernetesEnvironment } from "@compforge/harness-toolbox/kubernetes/environment";
+import { PodLogDataSource, type PodLogTarget } from "@compforge/harness-toolbox/kubernetes/pod/log/datasource";
+
+async function capture(target: PodLogTarget, sinceTime: string, untilTime: string) {
+  const clients = new ClientManager();
+  try {
+    const environment = new KubernetesEnvironment("sample", { namespace: target.namespace },
+      { concurrency: 2, maxBytes: 1024 * 1024, timeoutMs: 5000 });
+    const pool = new ConcurrencyPool(2);
+    const budget = new LogByteBudget(1048576);
+    const logs = await clients.get(new PodLogDataSource(environment, pool, budget));
+    const records: LogRecord[] = [];
+    const result = await logs.capture(target, {
+      sinceTime, untilTime, timeoutMs: 10000, maxBytes: 65536, onRecord: record => records.push(record),
+    });
+    return { result, records: result.captureStatus === "unavailable" ? [] : records };
+  } finally { await clients.dispose(); }
+}
+```
+
+Share the pool and budget across sources in one execution. Repeated captures with both absolute
+boundaries, the same instance and equal limits replay independent records within the client lifetime.
+A per-call cancellation signal distinct from the root isolates that read. The client removes temporary
+files on disposal. For 0.16, import `KubernetesAccess` from `kubernetes/access`, supply the environment to
+`PodLogDataSource` and move per-read limits and sinks to `capture(target, options)`.
+The shared pool and `LogByteBudget` replace the Pod-specific capture plan.
+
+Other backends can implement Common's `LogClient<Target>` with a `LogCaptureSession` from
+`@compforge/harness-toolbox/log`. Initialize and dispose the session with its owning client. Call
+`session.capture(instanceKey, options, read)` with a backend-specific physical identity or
+`undefined` to disable reuse. Honor the bounded request's signal and byte limit, emit through its
+`onRecord`, and report actual bytes read and coverage. Unknown timestamps stay unset.
 
 See [toolbox contracts](../../../docs/toolbox.md) for ownership and cross-language semantics.
 
@@ -507,7 +548,7 @@ does not establish HTTP authorization, object access or application download pol
 
 `@compforge/harness-toolbox/kubernetes/environment-inspection` exports
 `inspectKubernetesEnvironment(access, instance, {timeoutMs, signal?})`. Pass an existing Common
-`WorkloadInstance`; the caller discovers and selects it (for example with `KubernetesClient.resolveWorkload`).
+`WorkloadInstance`; the caller discovers and selects it (for example with `KubernetesAccess.resolveWorkload`).
 The function reads that Pod, verifies its UID, reads `ip_forward` in the selected running container,
 and gets only its associated Node's `operatingSystem`, `osImage`, `kernelVersion` and `architecture`.
 It does not enumerate Nodes, select workloads or infer a host forwarding setting from the Pod namespace.

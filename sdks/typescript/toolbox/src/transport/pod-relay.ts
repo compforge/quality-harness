@@ -1,4 +1,6 @@
-import type { Client } from "../client";
+import { clientKey, type ClientProvider } from "@compforge/harness-common";
+import type { KubernetesAccess } from "../kubernetes/access";
+
 import { KubectlExecutor, type Executor, type ExecTarget, type KubectlOptions } from "../kubernetes/executor";
 import { startPortForward, type PortForward, type StartPortForward } from "../kubernetes/port-forward";
 import { Transport } from "./lifecycle";
@@ -6,6 +8,8 @@ import type { Endpoint, TcpTransport, TransportPath } from "./index";
 import { raceSignal } from "race-signal";
 import type { ConnectionAttempt } from "../connection/acquire";
 import { POD_RELAY_SCRIPT } from "./pod-relay-script";
+
+type RelayAccess = Pick<KubernetesAccess, "initialize" | "dispose" | "list" | "exec" | "openPodForward">;
 
 export interface PodRelayOptions extends KubectlOptions {
   namespace: string;
@@ -28,11 +32,12 @@ interface RawPod {
 /** Execution-scoped TCP transport borrowed by all Service clients; only its root owner disposes it.
  * Python is private. Requires list pods, pods/exec and pods/portforward, never pods/create.
  */
-export class PodRelayTransport extends Transport implements TcpTransport, Client {
+export class PodRelayTransport extends Transport implements TcpTransport {
   readonly kind = "tcp";
   readonly name = "pod-relay";
   readonly #signal: AbortSignal;
-  readonly #executor: Executor;
+  #access?: RelayAccess;
+  readonly #executor?: Executor;
   readonly #startForward: StartPortForward;
   readonly #targets = new Map<string, Promise<Endpoint>>();
   readonly #pending = new Map<number, Pending>();
@@ -46,18 +51,39 @@ export class PodRelayTransport extends Transport implements TcpTransport, Client
   #disposal?: Promise<void>;
   #sequence = 0;
 
-  constructor(private readonly options: PodRelayOptions, dependencies?: { executor?: Executor; startForward?: StartPortForward }) {
+  static provider(environment: ClientProvider<RelayAccess>,
+    options: Omit<PodRelayOptions, "kubeconfig" | "context" | "signal">): ClientProvider<PodRelayTransport> {
+    return {
+      clientKey: clientKey("pod-relay", { access: environment.clientKey, options }),
+      createClient: (clients, signal) => new PodRelayTransport({ ...options, signal }, {
+        acquire: () => clients.get(environment),
+      }),
+    };
+  }
+
+  constructor(private readonly options: PodRelayOptions, dependencies?: {
+    executor?: Executor; startForward?: StartPortForward; acquire?: () => Promise<RelayAccess>;
+  }) {
     super([], options.signal);
     for (const key of ["startupTimeoutMs", "connectTimeoutMs", "maxConnections", "maxTargets", "maxCandidatePods"] as const) {
       if (!Number.isSafeInteger(options[key]) || options[key] <= 0) throw new Error(`${key} must be a positive integer`);
     }
-    this.#executor = dependencies?.executor ?? new KubectlExecutor(options);
+    this.#acquire = dependencies?.acquire;
+    if (!this.#acquire) this.#executor = dependencies?.executor ?? new KubectlExecutor(options);
     this.#startForward = dependencies?.startForward ?? startPortForward;
     this.#signal = this.resourceSignal;
     this.#signal.addEventListener("abort", this.#onAbort, { once: true });
   }
   protected override paths(): readonly TransportPath[] { return [this]; }
-  override async initialize(): Promise<void> { this.signal.throwIfAborted(); this.#check(); }
+  readonly #acquire?: () => Promise<RelayAccess>;
+  override async initialize(): Promise<void> {
+    this.signal.throwIfAborted();
+    this.#access ??= await this.#acquire?.();
+    this.#check();
+  }
+  #exec(...args: Parameters<Executor["exec"]>) {
+    return this.#access ? this.#access.exec(this.options.namespace, ...args) : this.#executor!.exec(...args);
+  }
   #check(): void { this.#signal.throwIfAborted(); if (this.#failure) throw this.#failure; }
   #onAbort = () => { this.#fail(new Error("Pod relay aborted")); };
   #fail(error: Error): void {
@@ -69,12 +95,21 @@ export class PodRelayTransport extends Transport implements TcpTransport, Client
     this.#pending.clear();
     for (const forward of this.#forwards.splice(0)) forward.stop();
   }
-  async #select(): Promise<RelayPod> {
+  async #candidates(): Promise<RawPod[]> {
+    if (this.#access) {
+      const list = await this.#access.list({ apiVersion: "v1", resource: "pods", namespace: this.options.namespace,
+        fieldSelector: "status.phase=Running", labelSelector: this.options.selector },
+      { signal: this.#signal, timeoutMs: this.options.startupTimeoutMs });
+      return list.items as RawPod[];
+    }
     const command = ["get", "pods", "--field-selector=status.phase=Running", "-o", "json"];
     if (this.options.selector) command.push("-l", this.options.selector);
-    const listed = await this.#executor.run(command, { timeoutMs: this.options.startupTimeoutMs, signal: this.#signal });
+    const listed = await this.#executor!.run(command, { timeoutMs: this.options.startupTimeoutMs, signal: this.#signal });
     if (!listed.ok) throw new Error("Cannot discover an existing Pod for relay");
-    const pods = (JSON.parse(listed.stdout) as { items: RawPod[] }).items
+    return (JSON.parse(listed.stdout) as { items: RawPod[] }).items;
+  }
+  async #select(): Promise<RelayPod> {
+    const pods = (await this.#candidates())
       .filter(pod => pod.status?.phase === "Running" && !pod.metadata?.deletionTimestamp)
       .sort((a, b) => (a.metadata?.name ?? "").localeCompare(b.metadata?.name ?? ""))
       .slice(0, this.options.maxCandidatePods);
@@ -85,7 +120,7 @@ export class PodRelayTransport extends Transport implements TcpTransport, Client
         const target = { pod: pod.metadata.name, container: container.name };
         for (const executable of ["python3", "python"]) {
           this.#check();
-          const probe = await this.#executor.exec(target,
+          const probe = await this.#exec(target,
             [executable, "-c", "import asyncio,sys; assert sys.version_info >= (3, 8); print('relay-ready')"],
             { timeoutMs: this.options.startupTimeoutMs, signal: this.#signal });
           if (probe.ok && probe.stdout.trim() === "relay-ready") return { target, executable };
@@ -104,7 +139,7 @@ export class PodRelayTransport extends Transport implements TcpTransport, Client
     let buffered = "";
     const config = { connectTimeoutMs: this.options.connectTimeoutMs, maxConnections: this.options.maxConnections,
       maxTargets: this.options.maxTargets, leaseMs: 30_000 };
-    this.#execution = this.#executor.exec(pod.target,
+    this.#execution = this.#exec(pod.target,
       [pod.executable, "-u", "-c", POD_RELAY_SCRIPT, JSON.stringify(config)], {
         stdin: input, signal: this.#signal, timeoutMs: 2_147_483_647, collectStdout: false,
         onStdout: chunk => {
@@ -174,8 +209,10 @@ export class PodRelayTransport extends Transport implements TcpTransport, Client
       catch (error) { this.#pending.get(id)?.reject(error); this.#pending.delete(id); }
     });
     this.#check();
-    const forwarded = await this.#startForward({ ...this.options, target: { kind: "pod", name: pod.target.pod },
-      remotePort, timeoutMs: this.options.startupTimeoutMs, signal: this.#signal });
+    const limits = { timeoutMs: this.options.startupTimeoutMs, signal: this.#signal };
+    const forwarded = this.#access
+      ? await this.#access.openPodForward(this.options.namespace, pod.target.pod, remotePort, limits)
+      : await this.#startForward({ ...this.options, target: { kind: "pod", name: pod.target.pod }, remotePort, ...limits });
     if (!forwarded.ok || !forwarded.value) throw new Error("Pod relay port-forward unavailable");
     if (forwarded.value.exited) this.#exits.push(forwarded.value.exited);
     try { this.#check(); } catch (error) { forwarded.value.stop(); throw error; }

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { sameWorkloadInstance, type Workload, type WorkloadInstance } from "@compforge/harness-common";
 import { readFileSync } from "node:fs";
 import { KubernetesEnvironment } from "../src/kubernetes/environment";
-import { KubernetesClient } from "../src/kubernetes/client";
+import { KubernetesAccess } from "../src/kubernetes/access";
 import { resolveWorkload } from "../src/kubernetes/workload";
 import type { Resource, ResourceAccess } from "../src/kubernetes/resources";
 import { KubernetesError, ToolboxError, kubernetesHttpError } from "../src/errors";
@@ -24,7 +24,7 @@ test("client resolves all three locations with namespace override and no readine
       return { items: [pod(namespace), { metadata: { name: "pod-2", namespace, uid: "uid-2" } }] };
     },
   };
-  const client = new KubernetesClient({ namespace: "ns" }, undefined, undefined, undefined, access);
+  const client = new KubernetesAccess({ namespace: "ns" }, undefined, undefined, undefined, access);
   for (const location of [
     { kind: "resource", resource_kind: "Deployment", name: "api" },
     { kind: "service", name: "api" },
@@ -78,7 +78,7 @@ test("shared target identity stays independent of connection keys and access ali
   for (const binding of fixture.target_bindings) {
     const options = { ...binding.access, namespace: "ns" };
     keys.push(new KubernetesEnvironment("dev", options, limits).clientKey);
-    const client = new KubernetesClient(options, undefined, undefined, limits, {
+    const client = new KubernetesAccess(options, undefined, undefined, limits, {
       get: async () => pod(), list: async () => ({ items: [pod()] }),
     });
     try {

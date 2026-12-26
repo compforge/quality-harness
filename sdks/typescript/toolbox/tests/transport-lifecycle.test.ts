@@ -185,3 +185,26 @@ test("TLS identity excludes IPv4 and bracketed IPv6 literals", () => {
   expect(openSearchServername("::1")).toBeUndefined();
   expect(openSearchServername("search.example")).toBe("search.example");
 });
+
+test("provider-backed forwarding borrows the environment across independent transport lifetimes", async () => {
+  const root = new ClientManager();
+  const events: string[] = [];
+  const environment = { clientKey: "test-cluster", createClient: () => ({
+    async initialize() { events.push("open"); },
+    async dispose() { events.push("close"); },
+    async forwarding(namespace: string) {
+      events.push(namespace);
+      return { activeForwards: [], async forward() { return { host: "127.0.0.1", port: 9000 }; } };
+    },
+  }) };
+  const source = ServicePortForwardTransport.provider(environment, "sample");
+  try {
+    const a = await root.get(source);
+    expect(await root.get(ServicePortForwardTransport.provider(environment, "sample"))).toBe(a);
+    const b = await root.create(source);
+    await b.dispose();
+    expect((await a.connect({ host: "api", port: 80 })).port).toBe(9000);
+    expect(events).toEqual(["open", "sample", "sample"]);
+  } finally { await root.dispose(); }
+  expect(events.at(-1)).toBe("close");
+});

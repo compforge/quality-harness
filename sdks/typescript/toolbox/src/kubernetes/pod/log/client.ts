@@ -1,105 +1,75 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { randomUUID } from "node:crypto";
-import type { Client } from "../../../client";
-import { clientKey } from "../../../client";
-import { ConcurrencyPool } from "../../../concurrency";
-import { LogCaptureFile } from "./capture-file";
-import { logTimestampNanos } from "./timestamp";
-import { PodLogByteBudget, runPodLogCapturePlan, type PodLogCapturePolicy } from "./capture-plan";
-import type { KubernetesPodLogAccess, PodLogRequest, PodLogResult } from "./types";
+import { clientKey, type LogClient, type LogCaptureOptions, type LogCaptureResult } from "@compforge/harness-common";
+import { LogCaptureSession, logTimestampNanos } from "../../../log/index";
+import type { KubernetesAccess } from "../../access";
+export type PodLogAccess = Pick<KubernetesAccess, "initialize" | "dispose" | "get" | "logs">;
 
-interface CaptureSource {
-  file: LogCaptureFile;
-  result: Promise<PodLogResult | undefined>;
+export interface PodLogTarget {
+  readonly namespace: string;
+  readonly pod: string;
+  readonly uid: string;
+  readonly container: string;
+  readonly containerId: string;
+  readonly previous?: boolean;
 }
 
-export interface PodLogSourceScope {
-  kubeconfig?: string;
-  context?: string;
-  namespace: string;
-  /** Pod UID and runtime container ID, including the previous instance when selected. */
-  instance?: string;
+/** Verify both boundaries because the Pod log API addresses containers by name. */
+async function sameInstance(access: PodLogAccess, target: PodLogTarget, signal?: AbortSignal) {
+  const pod = await access.get({ apiVersion: "v1", resource: "pods", namespace: target.namespace, name: target.pod }, { signal });
+  const status = pod.status as { containerStatuses?: {
+    name: string; containerID?: string; lastState?: { terminated?: { containerID?: string } };
+  }[] } | undefined;
+  const container = status?.containerStatuses?.find(item => item.name === target.container);
+  const id = target.previous ? container?.lastState?.terminated?.containerID : container?.containerID;
+  return pod.metadata?.uid === target.uid && id === target.containerId;
 }
 
-/**
- * @spec One root execution reads an identical source/window once; each consumer owns its filtering and raw copy.
- * Network capacity and byte reservations apply before transport, never to local replay.
- */
-export class PodLogClient implements Client {
-  readonly #sources = new Map<string, CaptureSource>();
-  readonly #consumers = new Set<Promise<unknown>>();
-  readonly #budget: PodLogByteBudget;
-  #directory?: string;
-  #disposal?: Promise<void>;
+export class PodLogClient implements LogClient<PodLogTarget> {
+  #access?: PodLogAccess;
 
-  constructor(
-    private readonly pool: ConcurrencyPool,
-    private readonly signal: AbortSignal,
-    private readonly policy: PodLogCapturePolicy,
-    budget = new PodLogByteBudget(policy.maxTotalBytes),
-  ) { this.#budget = budget; }
+  constructor(private readonly session: LogCaptureSession, private readonly acquire: () => Promise<PodLogAccess>) {}
 
   async initialize(): Promise<void> {
-    this.signal.throwIfAborted();
-    this.#directory ??= mkdtempSync(join(tmpdir(), "harness-log-sources-"));
+    this.#access = await this.acquire();
+    await this.session.initialize();
   }
 
-  capture(
-    access: KubernetesPodLogAccess, scope: PodLogSourceScope, request: PodLogRequest, onReuse?: () => void,
-  ): Promise<PodLogResult | undefined> {
-    this.signal.throwIfAborted();
-    if (!this.#directory || this.#disposal) throw new Error("Log capture session is not active");
-    // Relative windows move with time. Missing instance identity must never reuse another Pod's evidence.
-    const key = scope.instance && request.sinceTime ? clientKey("pod-log", {
-      scope,
-      pod: request.pod, container: request.container, previous: !!request.previous,
-      allContainers: !!request.allContainers, prefix: !!request.prefix, tail: request.tail,
-      sinceTime: logTimestampNanos(request.sinceTime)?.toString(),
-      untilTime: request.untilTime ? logTimestampNanos(request.untilTime)?.toString() : undefined,
-      limitBytes: request.limitBytes,
-    }) : randomUUID();
-    let source = this.#sources.get(key);
-    const reused = source !== undefined;
-    if (!source) {
-      const file = new LogCaptureFile(join(this.#directory, `${randomUUID()}.log`));
-      const result = Promise.resolve().then(async () => {
-        try {
-          const captures = await runPodLogCapturePlan(access, [{ target: undefined, request: {
-            ...request, rawFilePath: undefined, collectStdout: false, onLine: line => file.append(line),
-          } }], this.policy, this.pool, this.signal, this.#budget);
-          const capture = captures[0]?.capture;
-          return capture;
-        } finally { file.finish(); }
-      });
-      // The consumer follows the spool before awaiting the result; observe early rejection in the meantime.
-      void result.catch(() => {});
-      source = { file, result };
-      this.#sources.set(key, source);
-    } else onReuse?.();
-    const pending = this.#consume(source, request, reused);
-    this.#consumers.add(pending);
-    void pending.then(() => this.#consumers.delete(pending), () => this.#consumers.delete(pending));
-    return pending;
+  capture(input: PodLogTarget, options: LogCaptureOptions): Promise<LogCaptureResult> {
+    if (!this.#access) throw new Error("Pod log client is not initialized");
+    const { namespace, pod, uid, container, containerId, previous = false } = input;
+    if (![namespace, pod, uid, container, containerId].every(value => value?.trim())) throw new Error("Incomplete Pod log identity");
+    const target = { namespace, pod, uid, container, containerId, previous };
+    return this.session.capture(clientKey("pod-instance", target), options, bounded => this.#read(target, bounded));
   }
 
-  async #consume(source: CaptureSource, request: PodLogRequest, reused: boolean): Promise<PodLogResult | undefined> {
-    const started = Date.now();
-    await source.file.follow(request.onLine ?? (() => {}));
-    // Each result remains self-contained after root cleanup and independently deliverable on partial failure.
-    if (request.rawFilePath) copyFileSync(source.file.path, request.rawFilePath);
-    const result = await source.result;
-    return result && { ...result, durationMs: Date.now() - started, bytesRead: reused ? 0 : result.bytesRead, reused };
+  async #read(target: PodLogTarget, options: LogCaptureOptions): Promise<LogCaptureResult> {
+    const access = this.#access!;
+    let bytesRead = 0;
+    try {
+      if (!await sameInstance(access, target, options.signal)) {
+        return { captureStatus: "unavailable", reason: "instance_changed", bytesRead };
+      }
+      const result = await access.logs(target.namespace, {
+        pod: target.pod, container: target.container, previous: target.previous,
+        sinceTime: options.sinceTime, untilTime: options.untilTime, tail: options.tail,
+        limitBytes: options.maxBytes, collectStdout: false,
+        onLine: line => {
+          const split = line.indexOf(" ");
+          const stamp = split < 0 ? line : line.slice(0, split);
+          if (logTimestampNanos(stamp) === undefined) {
+            options.onRecord({ message: line });
+          } else options.onRecord({ timestamp: stamp, message: split < 0 ? "" : line.slice(split + 1) });
+        },
+      }, options.signal);
+      bytesRead = result.bytesRead;
+      if (result.captureStatus !== "unavailable" && !await sameInstance(access, target, options.signal)) {
+        return { captureStatus: "unavailable", reason: "instance_changed", bytesRead };
+      }
+      return { captureStatus: result.captureStatus, reason: result.reason, bytesRead };
+    } catch (error) {
+      if (options.signal?.aborted) return { captureStatus: "unavailable", reason: "cancelled", bytesRead };
+      return { captureStatus: "unavailable", reason: error instanceof Error ? error.message : String(error), bytesRead };
+    }
   }
 
-  dispose(): Promise<void> {
-    return this.#disposal ??= (async () => {
-      await Promise.allSettled([...this.#sources.values()].map(source => source.result));
-      await Promise.allSettled(this.#consumers);
-      for (const source of this.#sources.values()) source.file.close();
-      this.#sources.clear();
-      if (this.#directory) rmSync(this.#directory, { recursive: true, force: true });
-    })();
-  }
+  dispose() { return this.session.dispose(); }
 }

@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { MysqlClient } from "../src/db/mysql";
 import { RedisClient, RedisAccess } from "../src/kv/redis";
 import { OpenSearchClient } from "../src/vectordb/opensearch";
-import { KubernetesClient } from "../src/kubernetes/client";
+import { KubernetesAccess } from "../src/kubernetes/access";
 import { DirectTransport, PodPythonTransport } from "../src/transport";
 import { clientKey } from "../src/datasource";
 
@@ -75,7 +75,7 @@ test("Redis close waits for pending connections and is terminal and idempotent",
 test("Kubernetes dispose cancels active operations and waits for them", async () => {
   const started = gate();
   let signal: AbortSignal | undefined;
-  const client = new KubernetesClient({ namespace: "test" }, undefined, {
+  const client = new KubernetesAccess({ namespace: "test" }, undefined, {
     run: async () => { throw new Error("unexpected"); },
     exec: async (_target, command, options) => {
       signal = options?.signal;
