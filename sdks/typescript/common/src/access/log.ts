@@ -41,7 +41,7 @@ export interface LogCaptureResult {
  * @spec A client reads one backend-specific target per call and emits records in source order.
  * @rule Delivery is provisional until the final status verifies attribution. Unknown time coverage
  * or truncation must never count as complete coverage of a requested window.
- * @see {@link repo://docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/observability.md}
  */
 export interface LogClient<Target> extends Client {
   capture(target: Target, options: LogCaptureOptions): Promise<LogCaptureResult>;

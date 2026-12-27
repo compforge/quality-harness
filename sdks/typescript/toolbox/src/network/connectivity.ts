@@ -1,6 +1,6 @@
 import type { Endpoint } from "@compforge/harness-common";
 import { ProtocolError } from "../errors.js";
-import { validateEndpoint } from "./endpoint.js";
+import { NetworkEndpoint, validateEndpoint, type EndpointInput } from "./endpoint.js";
 export interface ConnectivityStage {
   stage: "dns" | "tcp" | "tls";
   status: "passed" | "failed";
@@ -70,12 +70,10 @@ print(json.dumps(dict(stages=stages,status="failed" if any(s["status"]=="failed"
  * @spec secure uses verified direct TLS for https/wss/tls; other encrypted protocols throw ProtocolError(code=Unsupported) before I/O.
  * @rule Tool failure/timeout throws; it is not evidence that the target is unhealthy. No ICMP, credentials or HTTP policy is implied.
  */
-export async function probeConnectivity(target: Endpoint, execute: ConnectivityExecutor,
+export async function probeConnectivity(target: EndpointInput, execute: ConnectivityExecutor,
   options: { timeoutMs: number; signal?: AbortSignal }): Promise<ConnectivityResult> {
   validateEndpoint(target);
-  const endpoint: Endpoint = { host: target.host, port: target.port,
-    ...(target.scheme !== undefined ? { scheme: target.scheme } : {}),
-    ...(target.secure !== undefined ? { secure: target.secure } : {}) };
+  const endpoint = new NetworkEndpoint(target);
   if (endpoint.secure && !["https", "wss", "tls"].includes(endpoint.scheme ?? "")) {
     throw new ProtocolError(`Encrypted connectivity is not supported for scheme ${endpoint.scheme ?? "(unspecified)"}; supported schemes: https, wss, tls`, { code: "Unsupported" });
   }

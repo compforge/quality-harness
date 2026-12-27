@@ -262,3 +262,37 @@ test("probe failures preserve permission, budget and terminal error details", as
     } finally { await f.relay.dispose(); }
   }
 });
+
+test("exec HTTP 500 on a probe permits another interpreter within the discovery budget", async () => {
+  const f = fixture();
+  const exec = f.executor.exec;
+  const probes: string[] = [];
+  f.executor.exec = async (target, command, opts) => {
+    if (!command.includes(POD_RELAY_SCRIPT)) probes.push(command[0]!);
+    if (command[0] === "python3") throw kubernetesHttpError(500);
+    return exec(target, ["python3", ...command.slice(1)], opts);
+  };
+  try {
+    await f.relay.connect({ host: "db", port: 3306 });
+    expect(probes).toEqual(["python3", "python"]);
+    expect(f.relay.state).toBe("ready");
+    expect(f.stats().launches).toBe(1);
+  } finally { await f.relay.dispose(); }
+});
+
+test("concurrent callers share one new discovery after a failed probe cools down", async () => {
+  const f = fixture({ discoveryCooldownMs: 0 });
+  const exec = f.executor.exec;
+  const target = { host: "db", port: 3306 };
+  f.executor.exec = async () => { throw kubernetesHttpError(500); };
+  try {
+    await expect(f.relay.connect(target)).rejects.toMatchObject({ code: 500 });
+    expect(f.relay.state).toBe("unavailable");
+    f.executor.exec = exec;
+    await Promise.all([f.relay.connect(target), f.relay.connect(target)]);
+    expect(f.stats().discoveries).toBe(2);
+    expect(f.stats().launches).toBe(1);
+    expect(f.relay.state).toBe("ready");
+  } finally { await f.relay.dispose(); }
+  expect(f.relay.state).toBe("disposed");
+});

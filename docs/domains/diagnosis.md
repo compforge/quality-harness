@@ -14,7 +14,7 @@ Diagnosis Harness 沉淀面向 Service 的可观测方法：服务声明自己�
 组织查询和汇总，业务表结构与配置解析保留在各自贡献中。
 
 Diagnosis 是独立领域 SDK，拟使用 Python 包名 `diagnosis_harness`。它复用
-[系统模型](system.md) 的 Service、Environment 和执行资源语义，直接采集现场时无需构造 Case。
+[系统模型](../common/system.md) 的 Service、Environment 和执行资源语义，直接采集现场时无需构造 Case。
 首版聚焦证据采集；证据是否支持故障假设、是否达到验收标准，由消费方解释。
 
 ### 核心模型
@@ -106,7 +106,7 @@ Data 内部用 Identity 表达“类型 + 值”，用以下三种事实表达�
 筛选规则不会进入通用 Catalog 或客户端。连接参数、认证信息只进入执行态，证据返回脱敏来源。
 
 根调用方持有 ClientManager，嵌套采集只借用 ClientProvider；连接复用与释放沿用
-[toolbox](toolbox.md) 的契约。读取去重优先复用现有 DataLoader，diagnosis 仅拥有业务 Identity
+[toolbox](../toolbox/README.md) 的契约。读取去重优先复用现有 DataLoader，diagnosis 仅拥有业务 Identity
 的遍历去重，两者分别解决底层读取复用和业务查询编排问题。
 
 ### 证据与诊断判断分开

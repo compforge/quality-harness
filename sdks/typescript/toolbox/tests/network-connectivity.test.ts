@@ -87,7 +87,7 @@ for (const scheme of ["https", "wss", "tls"]) {
         { stage: "tls", status: "passed", elapsedMs: 1 },
       ] });
     }, { timeoutMs: 100 });
-    expect(result.target).toEqual({ scheme, host: "store.demo", port: 443, secure: true });
+    expect(result.target).toMatchObject({ scheme, host: "store.demo", port: 443, secure: true });
     expect(JSON.stringify(result)).not.toContain("secret");
     await expect(probeConnectivity(target, async () => JSON.stringify({ status: "passed", stages: [
       { stage: "dns", status: "passed", elapsedMs: 1 }, { stage: "tcp", status: "passed", elapsedMs: 1 },

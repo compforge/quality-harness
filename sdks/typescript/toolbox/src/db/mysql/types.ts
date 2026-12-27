@@ -1,11 +1,11 @@
+import type { NetworkAddress } from "@compforge/harness-common";
+
 export interface DatabaseIdentity {
   user: string;
   password: string;
 }
 
-export interface DatabaseTarget extends DatabaseIdentity {
-  host: string;
-  port: number;
+export interface DatabaseTarget extends DatabaseIdentity, NetworkAddress {
   database: string;
 }
 

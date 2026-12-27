@@ -31,7 +31,7 @@ export interface HttpResponse {
  * @rule HTTP statuses and redirects are returned without automatic replay or redirect following.
  * @case id=http_forwarded_identity,desc=`HTTP through a mapped route`,expect=`original Host and TLS identity`
  * @case id=http_cancel_body,desc=`cancel an active body read`,expect=`original cancellation reason and released pool slot`
- * @see {@link component://docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/http.md}
  */
 export interface HttpApi {
   request(path: string, options?: HttpRequestOptions): Promise<HttpResponse>;

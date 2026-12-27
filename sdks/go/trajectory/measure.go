@@ -119,7 +119,7 @@ func validateCatalog(catalog []MeasurerSpec) error {
 }
 
 // +spec=`Each explicitly identified Session is measured once; conflicting duplicates fail and plugin errors remain health data`
-// +link=repo://docs/trajectory.md
+// +link=repo://docs/domains/trajectory.md
 func (r Runner) Run(ctx context.Context, sessions []observation.SessionView) (Run, error) {
 	catalog, err := r.catalog()
 	if err != nil {

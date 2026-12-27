@@ -1,23 +1,36 @@
+import { isIP } from "node:net";
+import type { Identity } from "../identity.js";
 import type { Workload } from "../system/workload.js";
 
-/**
- * A network access address, independent of the Service, DataSource or resource behind it.
- * @spec Endpoint contains no credentials, resource path, query or execution adapter.
- * @spec secure requires encrypted transport; the scheme determines how it is established.
- * It does not assert reachability, trust-policy approval or application authorization.
- */
-export interface Endpoint {
-  /** Optional identity within the declaring consumer; not a network address. */
-  readonly id?: string;
-  /** Human-readable description; never credentials or a signed resource URL. */
-  readonly description?: string;
-  /** Consumer Workload declaration: where this dependency is accessed and probed. */
-  readonly workload?: Workload;
-  /** Lowercase URI scheme without a colon; protocol metadata, not a health assertion. */
-  readonly scheme?: string;
-  /** Hostname or IP literal; IPv6 literals have no surrounding brackets. */
+export interface NetworkAddress {
   readonly host: string;
   readonly port: number;
-  /** Omission makes no encryption requirement; HTTPS/WSS/TLS endpoints require true. */
-  readonly secure?: boolean;
+}
+
+/** Address after mapping. An override for TLS never changes the logical Endpoint identity. */
+export interface DialEndpoint extends NetworkAddress {
+  readonly servername?: string;
+}
+
+/** Logical address. Credentials, paths, query strings and forwarded ports never participate. */
+export interface Endpoint extends NetworkAddress, Identity {
+  readonly scheme: string;
+  readonly secure: boolean;
+}
+
+export interface EndpointDeclaration {
+  readonly name?: string;
+  readonly description?: string;
+  readonly workload?: Workload;
+  readonly endpoint: Endpoint;
+}
+
+/** @spec Within one transport, different protocols can share a TCP address without sharing sessions. */
+export function addressKey({ host, port }: NetworkAddress): string {
+  const normalized = isIP(host) === 6 ? new URL(`http://[${host}]`).hostname.slice(1, -1) : host.toLowerCase();
+  return JSON.stringify([normalized, port]);
+}
+
+export function endpointId(endpoint: Omit<Endpoint, "id">): string {
+  return JSON.stringify([endpoint.scheme.toLowerCase(), addressKey(endpoint), endpoint.secure]);
 }

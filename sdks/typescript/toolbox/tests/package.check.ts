@@ -56,7 +56,8 @@ test("published lifecycle and transport entries run in Node without protocol dri
       assert.equal(typeof probeConnectivity, 'function');
       import { endpointFromUrl, validateEndpoint } from '@compforge/harness-toolbox/endpoint';
       const endpoint = endpointFromUrl('https://user:secret@storage.test/object?signature=hidden');
-      assert.deepEqual(endpoint, { scheme: 'https', host: 'storage.test', port: 443, secure: true });
+      assert.equal(endpoint.id(), endpointFromUrl('https://storage.test:443/other').id());
+      assert.deepEqual({ ...endpoint }, { scheme: 'https', host: 'storage.test', port: 443, secure: true });
       validateEndpoint(endpoint);
       import { ClientManager, EnvironmentContext, clientKey } from '@compforge/harness-toolbox';
       import { ToolboxError } from '@compforge/harness-toolbox';

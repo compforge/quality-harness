@@ -59,7 +59,7 @@ API 功能测试是功能测试的一种 Target 投影，不是服务 API 契约
 平台通用能力属于 quality-harness；“创建笔记”“邀请协作者”等产品域动作属于被测产品仓库。Web、
 Android、iOS 和 API 共享 Playbook、Run 与 Verdict 语义，但各自持有会独立演进的 Driver。
 
-跨 Harness 的 Kubernetes、故障注入等环境能力由 [Harness 工具箱](toolbox.md) 持有。Target Driver
+跨 Harness 的 Kubernetes、故障注入等环境能力由 [Harness 工具箱](../toolbox/README.md) 持有。Target Driver
 可以组合这些能力，但不把平台操作改造成 e2e 领域模型。
 
 CLI、API、Pipeline 和 Kubernetes Job 只是外部触发适配。被测服务不需要暴露“运行测试”的业务接口；
@@ -75,10 +75,10 @@ CLI、API、Pipeline 和 Kubernetes Job 只是外部触发适配。被测服务�
 iOS、产品 API Target SDK 尚未实现；等待首个真实功能测试消费方校准后再建立，不预建空接口或无消费方
 schema。
 
-环境前提与 CaseRun 的执行顺序见 [执行](execution.md#e2e-的环境前提)。
+环境前提与 CaseRun 的执行顺序见 [执行](../common/execution.md#e2e-的环境前提)。
 
 ## References
 
-- 执行事实与产物：[Experiment 执行](execution.md)；事实复用与评估：[Dataset](evaluation.md)
-- 跨 Harness 环境操作与观测：[`toolbox.md`](toolbox.md)
+- 执行事实与产物：[Experiment 执行](../common/execution.md)；事实复用与评估：[Dataset](../common/evaluation.md)
+- 跨 Harness 环境操作与观测：[`../toolbox/README.md`](../toolbox/README.md)
 - Canonical Case 与 CaseRun：[Case 与测试资产](case.md)

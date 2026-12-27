@@ -1,5 +1,6 @@
 export * from "./access/client.js";
 export * from "./access/tracing.js";
+export * from "./access/client-key.js";
 export * from "./access/client-provider.js";
 export * from "./access/context.js";
 export { ClientManager } from "./access/client-manager.js";
@@ -27,5 +28,6 @@ export * from "./system/resource.js";
 export * from "./json.js";
 export * from "./summary.js";
 export * from "./value.js";
-export type { Endpoint } from "./access/endpoint.js";
+export * from "./access/endpoint.js";
+export * from "./access/transport.js";
 export * from "./system/graph.js";

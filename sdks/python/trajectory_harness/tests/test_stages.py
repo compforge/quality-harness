@@ -43,7 +43,7 @@ def _run(revision, message, tokens):
     "trajectory_intervention",
     "Compare new executions without treating an observed pattern as a failed evaluation",
 )
-@link("repo://docs/trajectory.md")
+@link("repo://docs/domains/trajectory.md")
 def test_repeated_output_can_pass_and_improve_on_a_new_execution():
     baseline = _run("v1", "repeated text. " * 3, 30)
     candidate = _run("v2", "concise answer", 10)

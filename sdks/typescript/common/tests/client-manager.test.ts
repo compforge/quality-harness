@@ -1,6 +1,24 @@
 import { expect, test } from "bun:test";
-import { ClientManager } from "../src/access/client-manager.js";
-import type { Client } from "../src/access/client.js";
+import { ClientManager, clientKey, type Client, type ClientFactory, type ClientKey, type DataSource } from "../src/index.js";
+
+test("one source identity can require separate clients for different pool limits", async () => {
+  const manager = new ClientManager();
+  const factory: ClientFactory<Client> = {
+    createClient: () => ({ async initialize() {}, async dispose() {} }),
+  };
+  const keyFor = (limit: number): ClientKey => ({ clientKey: clientKey("mysql", { database: "orders", limit }) });
+  const source = (limit: number): DataSource<Client> => ({
+    kind: "mysql", id: () => "orders", ...keyFor(limit), ...factory,
+  });
+  try {
+    const small = source(5), large = source(20);
+    expect(small.id()).toBe(large.id());
+    const first = await manager.get(small);
+    expect(await manager.get(source(5))).toBe(first);
+    expect(await manager.get(large)).not.toBe(first);
+    expect(await manager.create(factory)).not.toBe(first);
+  } finally { await manager.dispose(); }
+});
 
 function gate() {
   let release!: () => void;

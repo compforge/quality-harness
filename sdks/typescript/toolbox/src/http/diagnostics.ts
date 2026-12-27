@@ -55,7 +55,7 @@ export function httpRequestDiagnostics(error: unknown): HttpRequestDiagnostics |
 /**
  * @spec Observe the existing handler and socket; never dial, replay, mutate signing or retain URLs/headers.
  * @why Missing native events remain unknown; a separate network probe cannot explain this request.
- * @link ../../../../../docs/toolbox.md#s3
+ * @link repo://docs/toolbox/http.md#s3
  */
 export class HttpRequestTrace {
   static current(): HttpRequestTrace | undefined { return active.getStore(); }

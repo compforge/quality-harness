@@ -43,7 +43,7 @@ def batch(*paths):
 
 
 @case("tool_cycle", "Collect the original and repeated calls once per contiguous loop")
-@link("repo://docs/trajectory.md")
+@link("repo://docs/domains/trajectory.md")
 def test_cycles_include_each_round_and_preserve_arguments():
     run = TrajectoryAnalysisRunner(detectors=[ToolCallLoopDetector()]).run(
         TrajectoryDataset(
@@ -106,7 +106,7 @@ def test_tool_loop_needs_calls():
 
 
 @case("text_repetition", "Report step references without reproducing message contents")
-@link("repo://docs/trajectory.md")
+@link("repo://docs/domains/trajectory.md")
 def test_repetition_is_scoped_to_one_generated_text_part():
     reasoning_fragment = "verify again."
     repeated = "rerun parser\nrerun parser   rerun parser"
@@ -193,7 +193,7 @@ def test_shared_smells_are_independent_of_detector_kind_and_rule_type():
     "mixed_findings",
     "A detector can report both a known smell and an independent observation",
 )
-@link("repo://docs/trajectory.md")
+@link("repo://docs/domains/trajectory.md")
 def test_smell_descriptions_do_not_restrict_findings():
     spec = DetectorSpec("audit", "Audit", "Review", "cost", smells=(TEXT_REPETITION,))
     t = trajectory(step(step_id=1, message="repeated phrase " * 3))
@@ -219,7 +219,7 @@ def observed(path, text):
 
 
 @case("changed_query_same_result", "Different queries can yield identical evidence")
-@link("repo://docs/trajectory.md")
+@link("repo://docs/domains/trajectory.md")
 def test_changed_queries_with_the_same_result():
     t = trajectory(
         observed("a", "result one"),

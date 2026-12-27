@@ -25,7 +25,7 @@ Agent Ledger 负责把框架运行数据转换为 ATIF v2，Trajectory Harness /
 样本，证据归因后改进，并用新执行验证。低分 bad case 是筛选手段之一，高成本成功、偶发失败、
 退化趋势和人在视图中发现的异常也可以成为入口；量化信号本身不证明根因。
 
-![执行、观察、改进总纲](images/trajectory-overview.png)
+![执行、观察、改进总纲](../images/trajectory-overview.png)
 
 - **执行**：业务编排与 Agent framework/harness 组织 loop、model call 和 tool call，产生执行事实。
 - **观察**：三种 View 将业务经过、执行轨迹、请求上下文呈现给人，支持观察与监督。

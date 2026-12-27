@@ -15,7 +15,7 @@ toolbox/
 ├── src/errors.ts        # 稳定错误 kind/code；原始 cause 只供调试
 ├── src/connection/     # 共享连接获取预算、取消、路由回退与晚到连接回收
 ├── src/network/         # Endpoint 地址投影、校验与指定执行环境的 DNS/TCP/TLS 探测
-├── src/transport/       # TCP、端口转发与 Pod Python 路径
+├── src/transport/       # TCP 可达性、直连、端口转发、Pod relay 与 Pod Python 路径
 ├── src/kubernetes/compute* # 集群/实例 CPU、内存与独立采集覆盖
 ├── src/kubernetes/      # 资源 get/list、根 HTTP 连接池、exec/forward
 ├── src/kubernetes/pod/  # Pod 模型与选择；log/ 负责实例校验和 Pod 日志协议适配
@@ -35,10 +35,9 @@ toolbox/
 
 ## 关键约定
 
-- 根调用方拥有 ClientManager 和销毁权；子调用方接收 get/create 视图，工厂仅接收 get 依赖视图。按稳定 ClientProvider key 合并初始化，
-  初始化失败完成清理后允许重试，dispose 幂等且等待进行中的工作退出。
-- create 的 Client 可提前释放；借用的 Transport 直到根销毁才关闭。同一个 Transport 可跨协议复用。
-- 中立生命周期实现归同语言的 `../common`；本包依赖 common，不复制实现或反向注入平台概念。
+- 根执行持有 ClientManager。工厂只借用 `get` 视图。Client 和 Transport 实现 Common 的 Lifecycle，按依赖逆序释放。调用方可以提前关闭 `create` 返回的实例，借用的依赖由根执行释放。
+- 共享通道使用 `get(provider)`。Provider 的 `clientKey` 覆盖访问范围和资源策略。Endpoint 和 Transport 的 `id()` 分别标识逻辑目标和路径，临时转发端口只进入 DialEndpoint。
+- 仅需地址映射的适配器实现 TcpPath。受管直连在同一 Transport 内按目标 host 和 port 共享 TCP 建连结果。认证错误、握手超时、取消和本机转发失败都不能触发远端地址冷却。
 - 日志并发、字节预算和外部访问期限由调用方显式提供。不同数据源可共享根容量，不能按子调用重建池。
 - Transport 通过内部 connection/acquire 统一连接获取，协议适配器负责握手、失败分类与部分连接清理。
   单路由预算覆盖映射和握手，根取消保留原始原因；只在连接建立失败时选择另一 Transport，不重放协议操作。
@@ -59,4 +58,5 @@ toolbox/
 
 ## References
 
-- [平台工具箱契约](../../../docs/toolbox.md)
+- [访问架构与复用边界](../../../docs/common/access.md)
+- [平台工具箱契约](../../../docs/toolbox/README.md)

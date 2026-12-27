@@ -1,21 +1,26 @@
+import { clientKey, type ClientProvider } from "@compforge/harness-common";
+import { ManagedTcpTransport, type TcpPath, type DialEndpoint } from "./tcp";
 import { isIP } from "node:net";
 import { serviceIdentity } from "../kubernetes/service/index";
 import type { ResourceAccess, ResourceRequestOptions } from "../kubernetes/resources";
 import { Transport } from "./lifecycle";
 import type { ConnectionAttempt } from "../connection/acquire";
 export { Transport } from "./lifecycle";
+export type { TcpObservation } from "./reachability";
+export * from "./tcp";
 
-/** Dial address only. Protocol identity remains with the client, never inferred from a forwarded address. */
-export interface Endpoint { host: string; port: number; servername?: string }
+export class DirectTransport extends ManagedTcpTransport {
+  constructor(scope = "local", signal?: AbortSignal, cooldownMs?: number) {
+    super(clientKey("direct", scope), signal, cooldownMs);
+  }
 
-export interface TcpTransport {
-  readonly kind: "tcp";
-  readonly name: string;
-  connect(endpoint: Endpoint, attempt?: ConnectionAttempt): Promise<Endpoint>;
-}
+  static provider(scope = "local", cooldownMs = 30_000): ClientProvider<DirectTransport> {
+    return {
+      clientKey: clientKey("direct", { scope, cooldownMs }),
+      createClient: (_, signal) => new DirectTransport(scope, signal, cooldownMs),
+    };
+  }
 
-export class DirectTransport extends Transport implements TcpTransport {
-  readonly kind = "tcp";
   readonly name = "direct";
   #service?: { name: string; namespace: string; ip: string };
 
@@ -24,16 +29,16 @@ export class DirectTransport extends Transport implements TcpTransport {
     options?: ResourceRequestOptions): Promise<DirectTransport> {
     const { namespace, name } = service;
     const resource = await kube.get({ apiVersion: "v1", resource: "services", namespace, name }, options);
-    const transport = new DirectTransport([], options?.signal);
+    const transport = new DirectTransport(clientKey("service-ip", { service, ip: resource.spec?.clusterIP }), options?.signal);
     const ip = resource.spec?.clusterIP;
     if (typeof ip === "string" && isIP(ip)) transport.#service = { namespace, name, ip };
     return transport;
   }
 
-  protected override paths(): readonly TransportPath[] { return [this]; }
-  async connect(endpoint: Endpoint, attempt?: ConnectionAttempt): Promise<Endpoint> {
+  async connect(endpoint: DialEndpoint, attempt?: ConnectionAttempt): Promise<DialEndpoint> {
     this.signal.throwIfAborted();
     attempt?.signal.throwIfAborted();
+    this.setState("ready");
     const service = this.#service;
     if (!service || isIP(endpoint.host)) return endpoint;
     const identity = serviceIdentity(endpoint.host, service.namespace);
@@ -43,14 +48,15 @@ export class DirectTransport extends Transport implements TcpTransport {
 }
 
 /** The supplied forwarder owns port allocation and cleanup; external endpoints may stay direct. */
-export class PortForwardTransport extends Transport implements TcpTransport {
-  readonly kind = "tcp";
+export class PortForwardTransport extends ManagedTcpTransport {
   readonly name = "port-forward";
-  constructor(private readonly forward: (endpoint: Endpoint, attempt?: ConnectionAttempt) => Promise<Endpoint>,
-    private readonly release?: () => void | Promise<void>, signal?: AbortSignal) { super([], signal); }
-  protected override paths(): readonly TransportPath[] { return [this]; }
-  connect(endpoint: Endpoint, attempt?: ConnectionAttempt): Promise<Endpoint> {
-    this.signal.throwIfAborted(); attempt?.signal.throwIfAborted(); return this.forward(endpoint, attempt);
+  constructor(private readonly forward: (endpoint: DialEndpoint, attempt?: ConnectionAttempt) => Promise<DialEndpoint>,
+    private readonly release?: () => void | Promise<void>, signal?: AbortSignal, identity?: string) { super(identity, signal); }
+  connect(endpoint: DialEndpoint, attempt?: ConnectionAttempt): Promise<DialEndpoint> {
+    this.signal.throwIfAborted();
+    attempt?.signal.throwIfAborted();
+    this.setState("ready");
+    return this.forward(endpoint, attempt);
   }
   protected override async close(): Promise<void> { await this.release?.(); }
 }
@@ -70,7 +76,7 @@ export class PodPythonTransport extends Transport {
   }
 }
 
-export type TransportPath = TcpTransport | PodPythonTransport;
+export type TransportPath = TcpPath | PodPythonTransport;
 
 /** Only failure to establish a connection permits a route change; never replay protocol operations. */
 export function isConnectionNetworkError(error: unknown): boolean {

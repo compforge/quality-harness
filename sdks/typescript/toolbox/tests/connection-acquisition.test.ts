@@ -6,7 +6,7 @@ import { MysqlClient, MysqlDatabase } from "../src/db/mysql";
 import { OpenSearchClient } from "../src/vectordb/opensearch";
 import { RedisClient, RedisAccess, type RedisManagedConnection } from "../src/kv/redis";
 import type { Client } from "../src/client";
-import type { TcpTransport } from "../src/transport";
+import type { TcpPath } from "../src/transport";
 import { TimeoutError, ToolboxError } from "../src/errors";
 
 function gate() {
@@ -28,7 +28,7 @@ const endpoint = { host: "example.invalid", port: 12345 };
 const mysqlTarget = { ...endpoint, database: "db", user: "reader", password: "" };
 
 test.each(["mysql", "redis"] as const)("%s exposes a typed acquisition deadline", async protocol => {
-  const transport: TcpTransport = { kind: "tcp", name: "blocked", connect: () => new Promise(() => {}) };
+  const transport: TcpPath = { kind: "tcp", name: "blocked", connect: () => new Promise(() => {}) };
   let pending: Promise<unknown>, close: () => Promise<void>;
   if (protocol === "mysql") {
     const db = new MysqlDatabase([transport], { connectTimeoutMs: 20, acquireTimeoutMs: 1000, queryTimeoutMs: 100 });
@@ -55,7 +55,7 @@ for (const protocol of ["mysql", "opensearch", "redis"] as const) {
       const pause = async (current: typeof phase) => {
         if (phase === current) { started.release(); await blocked.promise; }
       };
-      const transports: TcpTransport[] = [
+      const transports: TcpPath[] = [
         { kind: "tcp", name: "blocked", connect: async () => { mappings++; await pause("mapping"); return endpoint; } },
         { kind: "tcp", name: "unexpected", connect: async () => { fallback++; return endpoint; } },
       ];
@@ -118,7 +118,7 @@ test.each(["mysql", "redis"] as const)("%s discards an injected handshake that s
   const controller = new AbortController();
   const reason = new Error("cancel handshake");
   let closed = 0, published = 0;
-  const transport: TcpTransport = { kind: "tcp", name: "direct", connect: async () => endpoint };
+  const transport: TcpPath = { kind: "tcp", name: "direct", connect: async () => endpoint };
   const lifecycle = { signal: controller.signal, onRoute: () => { published++; } };
   let pending: Promise<unknown>, close: () => Promise<void>;
   if (protocol === "mysql") {

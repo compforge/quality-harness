@@ -1,6 +1,6 @@
 # Harness Common for TypeScript
 
-Execution-neutral service topology, client lifecycle, environment context and datasource contracts, shared by harnesses and toolbox clients.
+Common defines software models such as Repository and Component alongside infrastructure access and execution contracts. Repository analysis, code graphs and code review tools can use the models independently of Toolbox.
 No database drivers, Kubernetes adapters, Doctor concepts or business configuration live here.
 
 ```typescript
@@ -19,8 +19,11 @@ A `LogDataSource<Target>` supplies a `LogClient<Target>`. Each capture streams r
 consumer and returns a final coverage status. The backend defines its target type. Missing timestamps
 remain unknown. See the [Toolbox log example](../toolbox/README.md#log-sources).
 
-A ClientProvider clientKey identifies the complete configuration and access policy. Equal keys share client
-initialization, not query results. Use clientKey to hash configuration without exposing credentials.
+`Identity.id()` identifies a domain object. For a data source this means the resolved data and access scope.
+`ClientKey.clientKey` identifies interchangeable runtime instances within one manager. Two pools for the same
+database may have different size limits and require different keys. Use `clientKey()` to hash configuration.
+`ClientProvider` combines `ClientKey` and `ClientFactory`. Only `get` requires a key. Both protocol clients
+and transports implement `Lifecycle`. A client can borrow a shared transport while owning its own session.
 ServiceDataSource associates a shared Service (or a consumer extension) with a source without changing its key.
 DataSource extends ClientProvider with data-access semantics; accessible concrete environments implement
 ClientProvider directly. Both use the same manager. EnvironmentContext binds an Environment (or a consumer
@@ -107,7 +110,7 @@ support to a client. Service<E> and EnvironmentContext<E> preserve the concrete 
 Workload describes a logical runtime carrier and its resource, Kubernetes Service or labels location.
 WorkloadInstance records an observed Pod incarnation with environment and UID identity.
 These contracts perform no discovery or I/O; callers resolve declarations in their selected environment.
-Container selection affects access routing, not Pod identity. See [the shared model](../../../docs/runtime.md#workload).
+Container selection affects access routing, not Pod identity. See [the shared model](../../../docs/common/runtime.md#workload).
 
 Python's corresponding package is sdks/python/common (harness-common). Languages keep idiomatic APIs
 and independently versioned packages; they need not implement every model in lockstep.
@@ -190,13 +193,13 @@ custom Entry now renders consistently when shown alone or through its Dictionary
 `Resource` declares a collection held by a running Service; `ServiceResource` records manages/uses
 relationships without duplicating identity. `ResourceSnapshot` retains typed instances, unit-bearing
 measurements, independently known totals and complete/partial/unavailable coverage. Discovery and
-rendering remain consumer-owned. See [the shared contract](../../../docs/runtime.md#resource).
+rendering remain consumer-owned. See [the shared contract](../../../docs/common/runtime.md#resource).
 
 ## PullRequest
 
 `PullRequest` identifies a PR/MR by its target `Repository` and repository-local number.
 State, branches, source repository, revisions and provider timestamps are optional facts.
-See [the shared contract](../../../docs/system.md#pullrequest) for identity and unknown-state semantics.
+See [the shared contract](../../../docs/common/system.md#pullrequest) for identity and unknown-state semantics.
 Forge access and polling remain consumer/toolkit responsibilities.
 
 ## Portable values
@@ -213,32 +216,26 @@ Component optionally declares `tools` and one logical `depot`. `Tool` describes 
 tool and an optional declared version/constraint. `Depot.bins` groups `Bin` declarations with
 repository-relative paths and `dependencies`, `output` or `cache` kinds. Metadata does not change
 Component identity, prove physical existence or authorize deletion. Discovery, preparation,
-usage protection and reclamation belong to consumers. See [the shared contract](../../../docs/system.md#component).
+usage protection and reclamation belong to consumers. See [the shared contract](../../../docs/common/system.md#component).
 
 ## Endpoint
 
-`Endpoint` describes a network access address: optional lowercase `scheme`, `host`, explicit
-`port`, and optional `secure`. It is independent of the Service, DataSource or resource behind
-that address. IPv6 hosts are unbracketed. Credentials, paths, query parameters, execution
-adapters and timeouts are not part of this contract.
+`Endpoint` identifies the logical target by scheme, host, port and encryption requirement.
+`endpointId()` normalizes DNS names and IPv6 literals. Use unbracketed IPv6 addresses.
+Keep credentials, paths and query parameters in protocol configuration.
+`EndpointDeclaration` associates an endpoint with an optional local name, description and workload.
+`DialEndpoint` describes the actual host and port after mapping, with an optional TLS server name.
+A temporary forwarded port leaves the original endpoint identity intact.
 
-Optional `id` and `description` identify and describe the dependency within its consumer.
-Optional `workload` carries the complete consumer `Workload` declaration from which the address
-is accessed and probed, including platform, location, namespace and container. Consumers resolve
-instances directly from this declaration without looking up a name in a Service catalog. A declaration
-does not discover instances or grant access. Protocol probing can consume the address fields alone.
-
-`secure: true` requires encrypted transport; the protocol determines whether it uses direct
-TLS or protocol-specific negotiation. Omission makes no encryption requirement. HTTPS/WSS/TLS
-endpoints require `secure: true`. This declaration does not assert connectivity, trust-policy
-approval or authorization. Toolbox owns URL projection, validation and network probing.
+Toolbox supplies protocol defaults, URL projection, validation and connectivity probes.
+See the [access model](../../../docs/common/access.md).
 
 ## System Graph
 
 `Graph`, `Node` and `Relation` describe offline topology in one environment.
 Service/operation nodes connect through `belongs_to` and `calls`; other kinds remain extensible.
 Build validated snapshots, query dependencies and serialize them independently of metrics or tests.
-See [the Graph contract and example](../../../docs/system.md#graph).
+See [the Graph contract and example](../../../docs/common/system.md#graph).
 
 ## Service and Operation identity
 
@@ -247,4 +244,4 @@ Use `new Service({ name, component, environment, workloads })` and
 `new Operation({ name, serviceName })`; derive graph node IDs with `.id()`.
 Restore declarations from JSON through these constructors. Service names are unique
 within an environment's catalog; operation IDs include the owning service name.
-The previous graph ID helpers are removed. See [Graph](../../../docs/system.md#graph).
+The previous graph ID helpers are removed. See [Graph](../../../docs/common/system.md#graph).

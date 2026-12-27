@@ -6,7 +6,7 @@
 共同模型连接 Repository 的代码描述、具体运行目标、测试资产、执行证据与验证结论；当前交付领域 SDK、
 共享契约、基础设施工具箱和离线报告组件，支持主动测试与已有运行证据分析。
 
-项目级 Quality Harness 的能力发现与执行决策仍是上层规划，见 [设计](docs/quality-harness.md)。
+项目级 Quality Harness 的能力发现与执行决策仍是上层规划，见 [设计](docs/architecture/quality-harness.md)。
 构建、发布、环境凭据、测试资产与交付门禁由相应消费方持有。
 
 ## 核心模型与主流程
@@ -31,7 +31,7 @@
 | 系统描述 | Repository 位于 Forge，包含 Component；Product 与 Component 可多对多；Service 是 Component 在 Environment 中的具名运行体现，对外提供 Operation | common `system`；产品目录与业务声明归消费方 |
 | 运行目标 | Service 引用 Workload、管理或使用 Resource；Graph 声明拓扑，实例和当前状态由独立观测记录 | common 契约，toolbox 访问，消费方选择目标并保留覆盖范围 |
 | 测试资产 | Spec 表达契约，Case 固定输入与判定数据；Experiment 组织本次验证意图与条件 | canonical Case 归 spec-case；项目持有资产、适配与验收标准 |
-| 执行与采集 | ClientManager 复用和回收客户端；EnvironmentContext 传递环境、借用入口与预算；ExperimentRun 通过领域 Execution 组织 OperationRun / Outcome | common `access` / `execution`；toolbox 提供 I/O；领域 Engine 拥有调度和生命周期 |
+| 执行与采集 | 根执行通过 ClientManager 复用和回收访问实例；EnvironmentContext 传递环境、借用入口与预算；ExperimentRun 通过领域 Execution 组织 OperationRun / Outcome | common `access` / `execution`；toolbox 提供 I/O；领域 Engine 拥有调度和生命周期 |
 | 证据与评估 | Observation 与适用的 Case / Annotation 组成 Unit；Dataset 固定 facts；EvaluationRun 记录本次组件配置并向 Worksheet 追加结果 | 领域拥有 grain、schema、规则、Judge 和聚合语义 |
 | 结果交付 | Reducer 从已记录事实产生 Artifact；Report 呈现，Verdict 按领域策略投影机器结论 | 公共产物契约、领域归约与报告适配、共享 `report-kit` 浏览器组件 |
 
@@ -44,6 +44,12 @@ Finding 是带证据的发现，Measurement 是中性度量，Evaluation 是依�
 
 Identity 由模型定义格式与唯一性范围，描述性元数据不参与身份。Service 完整身份包含 Component 与 Environment；
 Graph / Run 的 Service、Operation 局部 ID 由环境 catalog 限定。静态声明、实例存在和健康结论分别表达。
+
+## 共享层与领域边界
+
+- Common 只依赖标准库。仓库管理、代码图谱和评审工具可以直接使用 `system` 中的 Repository、Component 等模型。跨协议的访问契约与资源管理归 `access`。
+- Toolbox 依赖 Common，负责协议驱动、平台访问与通道恢复。TypeScript 的 Client 和 Transport 都实现 Lifecycle，根执行按 Provider 的 `clientKey` 复用实例，按依赖逆序释放。
+- 领域 SDK 按需使用 Common 和 Toolbox，各自决定调度、采集范围和判据。业务配置与授权归消费方。
 
 ## 代码地图与核心模块
 
@@ -60,7 +66,11 @@ quality-harness/
 ├── schema/              # 语言中立的数据 schema
 ├── conformance/         # 各语言共同消费的行为 fixture
 ├── examples/            # 项目接入示例
-└── docs/                # 共享设计与领域设计
+└── docs/
+    ├── common/          # 系统、运行目标、访问、执行与评估
+    ├── toolbox/         # 协议、平台与采集
+    ├── domains/         # 各领域的工作流程与判据
+    └── architecture/    # 跨模块设计与演进
 ```
 
 ## 关键约定
@@ -68,9 +78,9 @@ quality-harness/
 - **资产与执行分工**：spec-case 拥有 canonical Case 格式；被测项目拥有用例、业务适配、资源生命周期与验收标准；部署工作流拥有环境、凭据、目标版本和触发策略。本仓库提供执行、分析与报告机制，不 import 被测服务的 internal 代码。
 - **可验证交付**：项目随需求和行为变更维护 Spec / Case，验证时保留目标版本、环境和证据来源。API、CLI、Pipeline、Job 是可替换的触发适配。
 - **证据与结论分离**：执行或采集形成 Observation / Dataset，评估形成独立结果；相同证据支持反复评估。各领域保留自己的评估粒度、调度和判据；直接分析运行记录不要求补造 Case。
-- **领域独立**：领域 SDK 之间互不 import；确属跨领域的模型与工具才进入中立共享层，共享层不能反向依赖领域或 toolbox，common 仅依赖标准库。业务语义留在消费项目，通用包只提供机制；CLI、API、Pipeline、Job 仅负责触发。
+- **领域独立** 领域 SDK 之间互不 import。Common 和 Toolbox 不反向依赖领域 SDK。CLI、API、Pipeline、Job 负责触发。
 - **跨语言对等**：各语言保持惯用 API，共享契约与 conformance fixtures。修改公共行为时同步相关实现和 fixture；各语言的功能覆盖可以不同。
-- **文档按作用域组织**：中英文 README 面向读者，只保留定位、能力选择和最短接入路径；根 AGENTS.md 自包含全仓核心模型、主流程和约束，局部核心模型归对应目录的 AGENTS.md。详细机制归对应 `docs/<topic>.md`，完整使用步骤归 SDK 或示例指南。通过目录自动发现局部说明，不维护逐项 AGENTS.md / README 索引。
+- **文档按作用域组织**：中英文 README 面向读者，只保留定位、能力选择和最短接入路径；根 AGENTS.md 自包含全仓核心模型、主流程和约束，局部核心模型归对应目录的 AGENTS.md。详细机制按[文档导航](docs/README.md)分层维护在 `docs/<layer>/<topic>.md`，完整使用步骤归 SDK 或示例指南。通过目录自动发现局部说明，不维护逐项 AGENTS.md / README 索引。
 
 ## 可验证交付与校验入口
 
@@ -93,19 +103,24 @@ TypeScript 工作区入口位于 `sdks/typescript/Makefile`。通过 `repocli va
 
 ## References
 
-按主线深入阅读：
+[文档导航](docs/README.md) 按任务组织主题。[Common](docs/common/README.md) 维护跨领域契约，具体 SDK 的用法见各包 README。
 
-1. [系统描述](docs/system.md)：Repository、Component、变更提案、Service、Graph 与业务知识。
-2. [运行目标与现场事实](docs/runtime.md)：Environment、Host、Workload 实例和 Resource 快照。
-3. [测试资产](docs/case.md)：Case / Spec binding，以及 Casegen 编写入口。
-4. [执行与证据生成](docs/execution.md)：环境与 CaseRun 生命周期、阶段预算、清理和执行状态。
-5. [证据评估与复评](docs/evaluation.md)：Unit grain、Dataset version、EvaluationRun 与结果归属。
-6. [产物与报告](docs/report.md)：Artifact、Verdict、离线组件和 Graph 呈现。
+| 任务 | 阅读入口 |
+|---|---|
+| 识别仓库、组件、服务和操作 | [系统描述](docs/common/system.md) |
+| 定位环境、工作负载和资源实例 | [运行目标与现场事实](docs/common/runtime.md) |
+| 设计访问契约、复用键和资源生命周期 | [访问架构](docs/common/access.md) |
+| 接入协议、网络通道和平台采集 | [Toolbox](docs/toolbox/README.md) |
+| 编写用例、执行验证并保留证据 | [测试资产](docs/domains/case.md)、[执行](docs/common/execution.md) |
+| 复评证据、生成报告与机器结论 | [评估与结果交付](docs/common/evaluation.md) |
 
-领域机制与扩展：
+### 领域机制与扩展
 
-- [Toolbox](docs/toolbox.md)：连接生命周期、协议与平台采集。
-- [Session](docs/session.md)：Agent Session、Job 与 Prompt 的观察视角。
-- [E2E](docs/e2e.md)、[Trace](docs/trace.md)、[Trajectory](docs/trajectory.md)、[Diagnosis](docs/diagnosis.md)：领域模型、流程与边界。
+- [Session](docs/domains/session.md)：Agent Session、Job 与 Prompt 的观察视角。
+- [E2E](docs/domains/e2e.md)、[Trace](docs/domains/trace.md)、[Trajectory](docs/domains/trajectory.md)：领域模型、流程与边界。
 - [Perf 契约](spec/perf-contract.md)、[跨语言约定](spec/conventions.md)、[Verdict schema](spec/verdict-schema.yaml)：精确运行与输出契约。
-- [项目级 Quality Harness 规划](docs/quality-harness.md)：尚未实现的上层能力发现与执行决策。
+
+### 规划与草案
+
+- [Diagnosis Harness](docs/domains/diagnosis.md) 是按 Service 组织诊断证据的独立 SDK 设计草案。
+- [项目级 Quality Harness](docs/architecture/quality-harness.md) 描述由 Agent 发现、选择和执行已有质量能力的规划。

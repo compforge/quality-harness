@@ -1,16 +1,26 @@
+import type { Socket } from "node:net";
+import type { TcpObservation } from "../../transport";
 import type { Duplex } from "node:stream";
 import { createConnection, type ConnectionOptions } from "mysql2";
 import type { Connection } from "mysql2/promise";
 
 /** Keep the native handle available so cancellation can destroy an unfinished handshake. */
-export async function connectMysql(options: ConnectionOptions, signal?: AbortSignal): Promise<Connection> {
+export async function connectMysql(options: ConnectionOptions, signal?: AbortSignal, feedback?: TcpObservation): Promise<Connection> {
   signal?.throwIfAborted();
   const native = createConnection(options);
   const connection = native.promise();
+  // mysql2's timeout includes the server greeting. Only a still-connecting socket is TCP evidence.
+  const socket = (native as unknown as { stream: Socket }).stream;
+  const connected = () => feedback?.connected();
+  if (feedback) socket.once("connect", connected);
   let abort!: () => void;
   try {
     await new Promise<void>((resolve, reject) => {
-      abort = () => { destroyMysqlConnection(connection); reject(signal!.reason); };
+      abort = () => {
+        if (socket.connecting) feedback?.timedOut();
+        destroyMysqlConnection(connection);
+        reject(signal!.reason);
+      };
       signal?.addEventListener("abort", abort, { once: true });
       native.connect(error => error ? reject(error) : resolve());
       if (signal?.aborted) abort();
@@ -18,7 +28,10 @@ export async function connectMysql(options: ConnectionOptions, signal?: AbortSig
     signal?.throwIfAborted();
     return connection;
   } catch (error) { destroyMysqlConnection(connection); throw error; }
-  finally { signal?.removeEventListener("abort", abort); }
+  finally {
+    socket.off("connect", connected);
+    signal?.removeEventListener("abort", abort);
+  }
 }
 
 /** @why Disposal must release the socket even when the peer never finishes its TCP half-close. */

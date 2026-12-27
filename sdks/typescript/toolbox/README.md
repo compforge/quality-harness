@@ -16,6 +16,19 @@ claiming snapshot consistency; callers supply cancellation and decide how to per
 Protocol adapters have separate entry points; importing lifecycle or transport contracts does
 not load database or Kubernetes drivers.
 
+## Sharing a transport
+
+Borrow `clients.get(DirectTransport.provider(scope, cooldownMs))` from the same root manager to share
+direct TCP reachability across MySQL, Redis and OpenSearch clients. The default cooldown is 30 seconds.
+A confirmed connect failure affects only that host and port on that instance. The next borrower after
+cooldown probes the address. Each client still owns its own authentication and session.
+For Kubernetes Service discovery and shared tunnels, use
+`clients.get(ServicePortForwardTransport.provider(environment, namespace))`. The [Pod relay example](#shared-pod-relay-transport)
+uses the same environment for discovery and exec. See the [access model](../../../docs/common/access.md) for ownership and recovery.
+
+A `TcpPath` can supply a mapping callback alone. A managed `TcpTransport` also exposes lifecycle,
+identity, state and per-address reachability. A local tunnel failure cannot establish remote reachability.
+
 ## HTTP requests
 
 `HttpClient` borrows the same `Transport` as other protocol clients, keeping the logical Host and
@@ -29,7 +42,7 @@ import { DirectTransport } from "@compforge/harness-toolbox/transport";
 
 const clients = new ClientManager();
 try {
-  const route = await clients.get({ clientKey: "direct", createClient: () => new DirectTransport() });
+  const route = await clients.get(DirectTransport.provider());
   const http = await clients.create({ createClient: (_clients, signal) => new HttpClient(
     { endpoint: "https://service.example" }, route,
     { concurrency: 4, connectTimeoutMs: 5000, requestTimeoutMs: 10000, maxResponseBytes: 1024 * 1024 },
@@ -184,7 +197,7 @@ failures retain an unknown connection error. Native exec with a kubeconfig proxy
 Bun cannot reliably release proxy sockets or preserve TLS name overrides. This restriction does
 not apply to the kubectl stdin path. Neither path bypasses proxy or TLS checks.
 Port-forward also uses kubectl.
-See [the shared Workload model](../../../docs/runtime.md#workload).
+See [the shared Workload model](../../../docs/common/runtime.md#workload).
 
 ```ts
 import { ClientManager, EnvironmentContext } from "@compforge/harness-toolbox";
@@ -233,23 +246,12 @@ the published dependency remains a registry version. Publish common before toolb
 With common prepared, lint, unit tests and the toolbox build can run independently.
 Run `make test-package` to build toolbox and exercise the distribution in its supported runtimes.
 
-A `ClientProvider` identifies a reusable client and constructs it; `DataSource` adds data-access semantics.
-Accessible environments implement ClientProvider directly without becoming data sources. The `Client` owns initialization
-and idempotent disposal; a `ClientManager` joins concurrent initialization for the same key and
-closes owned clients when the caller finishes. Protocol clients take configuration (or an async resolver)
-and one `Transport`; the transport selects and prepares access paths. `clients.create(factory)` creates
-a fresh client that its caller may close early; transports acquired with `get` stay alive until root disposal.
+## Borrow a MySQL client
 
-Use `await clients.get(ServicePortForwardTransport.provider(environment, namespace))` to share discovery
-and tunnels with `KubernetesAccess.forward`. For an in-cluster TCP relay use
-`await clients.get(PodRelayTransport.provider(environment, options))`. The relay borrows access for Pod
-discovery and exec and owns its dedicated listeners. Both providers share the environment with data
-clients. Standalone constructors remain available when the caller supplies its own execution paths. Closing an OpenSearch client leaves the forward available to the next
-OpenSearch, MySQL, Redis or S3 client; root disposal closes the clients before stopping the forward processes.
-Borrower cancellation only stops that borrower's wait. Exited forwards are recreated on the next acquisition.
-Transport mapping changes the dial address, while protocol clients retain the original Host, TLS and signing identity.
-In 0.5, replace `new Client({ resolve, transports }, options)` with
-`new Client(resolve, transport, options)` (S3 retains its explicit limits argument).
+A data source identifies the data and access scope with `id()`. Its provider key also covers the
+credentials, transport and timeouts that determine whether callers can share the client.
+Borrow the route first so the root manager closes dependent clients before releasing the route.
+Use `clients.create(factory)` for a fresh client that you intend to close early.
 
 ```ts
 import { ClientManager, clientKey, type DataSource } from "@compforge/harness-toolbox";
@@ -257,13 +259,17 @@ import { MysqlClient } from "@compforge/harness-toolbox/db/mysql";
 import { DirectTransport } from "@compforge/harness-toolbox/transport";
 
 const target = { host: "localhost", port: 3306, database: "app", user: "reader", password: "..." };
-const source: DataSource<MysqlClient> = {
-  clientKey: clientKey("mysql", target),
-  createClient: (_clients, signal) => new MysqlClient(target, new DirectTransport(),
-    { signal, connectTimeoutMs: 5_000, queryTimeoutMs: 10_000 }),
-};
+const limits = { connectTimeoutMs: 5_000, queryTimeoutMs: 10_000 };
 const clients = new ClientManager();
 try {
+  const route = DirectTransport.provider("local");
+  const transport = await clients.get(route);
+  const source: DataSource<MysqlClient> = {
+    kind: "mysql",
+    id: () => "local/app/reader",
+    clientKey: clientKey("mysql", { target, limits, route: route.clientKey }),
+    createClient: (_, signal) => new MysqlClient(target, transport, { ...limits, signal }),
+  };
   const db = await clients.get(source);
   const rows = await db.database.query(db.target, "SELECT 1 AS value", []);
 } finally {
@@ -318,7 +324,7 @@ Other backends can implement Common's `LogClient<Target>` with a `LogCaptureSess
 `undefined` to disable reuse. Honor the bounded request's signal and byte limit, emit through its
 `onRecord`, and report actual bytes read and coverage. Unknown timestamps stay unset.
 
-See [toolbox contracts](../../../docs/toolbox.md) for ownership and cross-language semantics.
+See [toolbox contracts](../../../docs/toolbox/README.md) for ownership and cross-language semantics.
 
 ## Access S3 objects
 
@@ -446,20 +452,19 @@ Concurrent callers share Pod discovery, one relay process and one forward per ho
 credentials and connections remain owned by their protocol clients.
 
 ```ts
-import { ClientManager } from '@compforge/harness-toolbox';
-import { PodRelayTransport } from '@compforge/harness-toolbox/transport';
+import { ClientManager } from "@compforge/harness-common";
+import { KubernetesEnvironment } from "@compforge/harness-toolbox/kubernetes/environment";
+import { PodRelayTransport } from "@compforge/harness-toolbox/transport";
 
 const clients = new ClientManager();
 try {
-  const relay = await clients.get({
-    clientKey: 'transport:customer-cluster:app',
-    createClient: (_clients, signal) => new PodRelayTransport({
-      kubeconfig: '/config/cluster', context: 'customer', namespace: 'app',
-      selector: 'diagnostic-relay=eligible',
-      startupTimeoutMs: 5000, connectTimeoutMs: 5000,
-      maxConnections: 16, maxTargets: 8, maxCandidatePods: 8, signal,
-    }),
-  });
+  const environment = new KubernetesEnvironment("sample", { namespace: "app" },
+    { concurrency: 2, maxBytes: 1024 * 1024, timeoutMs: 5000 });
+  const relay = await clients.get(PodRelayTransport.provider(environment, {
+    namespace: "app", selector: "diagnostic-relay=eligible",
+    startupTimeoutMs: 5000, connectTimeoutMs: 5000,
+    maxConnections: 16, maxTargets: 8, maxCandidatePods: 8,
+  }));
   // Pass this same transport instance to each protocol client; clients never dispose it.
   const address = await relay.connect({host: 'database.internal', port: 3306});
   // Connect the native protocol client to address; do not dispose relay in a Service.
@@ -495,7 +500,7 @@ socket recovery can replay a failed request below the driver; Node retains conne
 ResourceAccess, use explicit deadlines/item/page budgets, and retain read coverage independently.
 Use `client.clusterResources()` for Nodes and all-namespace Pods; normal client methods retain their
 configured namespace. A forbidden cluster read records `permission_denied`; it does not block a
-separate namespace-scoped Workload read. See [compute collection](../../../docs/toolbox.md#compute-evidence).
+separate namespace-scoped Workload read. See [compute collection](../../../docs/toolbox/kubernetes.md#compute-evidence).
 
 ### Connection acquisition deadlines
 
@@ -524,8 +529,8 @@ validateEndpoint(endpoint); // Pure validation; no DNS or I/O.
 
 The URL projection drops credentials, path, query and fragment, and unbrackets IPv6 hosts.
 HTTP(S), WS(S) and FTP have default ports. The `tls` scheme requires a port and sets `secure: true`.
-Other schemes require an explicit port and leave
-`secure` unspecified; callers supply any encryption requirement from their protocol configuration.
+Other schemes require an explicit port and default to `secure: false`.
+Use `mysqlEndpoint` or `redisEndpoint` with an explicit encryption requirement for those protocols.
 Errors do not expose the original URL. Keep the full URL separately for resource access.
 
 `secure` replaces `tls` in probe inputs and result targets. HTTPS/WSS/TLS require `secure: true`;

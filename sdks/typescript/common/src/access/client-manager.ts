@@ -1,10 +1,10 @@
-import type { Client } from "./client.js";
-import type { ClientProvider } from "./client-provider.js";
+import type { Lifecycle } from "./client.js";
+import type { ClientFactory, ClientProvider } from "./client-provider.js";
 import { traceAccess } from "./tracing.js";
 
 interface Entry {
   id: number;
-  pending: Promise<Client>;
+  pending: Promise<Lifecycle>;
   ready: boolean;
 }
 
@@ -17,7 +17,7 @@ export class ClientManager {
   readonly signal: AbortSignal;
   readonly #clients = new Map<string | symbol, Entry>();
   #sequence = 0;
-  readonly #ready: { id: number; client: Client }[] = [];
+  readonly #ready: { id: number; client: Lifecycle }[] = [];
   readonly #unclean = new Set<string | symbol>();
   readonly #cleanupErrors: unknown[] = [];
   #disposal?: Promise<void>;
@@ -26,7 +26,7 @@ export class ClientManager {
     this.signal = signal ? AbortSignal.any([signal, this.#controller.signal]) : this.#controller.signal;
   }
 
-  get<C extends Client>(provider: ClientProvider<C>): Promise<C> {
+  get<C extends Lifecycle>(provider: ClientProvider<C>): Promise<C> {
     return this.#acquire(provider.clientKey, provider);
   }
 
@@ -35,11 +35,11 @@ export class ClientManager {
    * @rule Dependencies acquired with get remain shared until root disposal; create never caches by identity.
    * @why Short-lived protocol clients borrow longer-lived transports. Root disposal remains an idempotent safety net.
    */
-  create<C extends Client>(factory: Pick<ClientProvider<C>, "createClient">): Promise<C> {
+  create<C extends Lifecycle>(factory: ClientFactory<C>): Promise<C> {
     return this.#acquire(Symbol("owned client"), factory);
   }
 
-  #acquire<C extends Client>(key: string | symbol, provider: Pick<ClientProvider<C>, "createClient">): Promise<C> {
+  #acquire<C extends Lifecycle>(key: string | symbol, provider: ClientFactory<C>): Promise<C> {
     this.signal.throwIfAborted();
     const existing = this.#clients.get(key);
     if (existing) {

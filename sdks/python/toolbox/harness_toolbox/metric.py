@@ -42,7 +42,7 @@ class MetricDataSource(DataSource["MetricClient"]):
 
     @spec Workload snapshots become UID-bound scrape targets on each read cycle.
     @rule A partial fleet retains healthy samples but cannot produce a complete aggregate.
-    @link component://docs/toolbox.md
+    @link repo://docs/toolbox/observability.md
     """
 
     kind: str = field(default="prombed", init=False)

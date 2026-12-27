@@ -1,4 +1,4 @@
-import { traceAccess } from "@compforge/harness-common";
+import { traceAccess, type AccessAttributes } from "@compforge/harness-common";
 import { raceSignal } from "race-signal";
 import type { ClientLifecycle } from "../datasource";
 import { TimeoutError, ToolboxError } from "../errors";
@@ -9,6 +9,9 @@ export interface ConnectionAttempt {
   remainingMs(): number;
   /** Report the effective route before a handshake that may itself time out. */
   mapped?(transport: string): void;
+  observe?(attributes: AccessAttributes): void;
+  /** Distinguish local connection deadlines from cancellation by a borrower. */
+  expired?(): boolean;
 }
 
 export interface Acquisition<R, C> {
@@ -30,7 +33,7 @@ export interface Acquisition<R, C> {
  * @spec Cancellation keeps its original reason; a late successful connection is closed, never published.
  * @rule Only connection preparation enters this function. Commands and queries must never be replayed.
  * @why Protocol adapters own partial handles and error classification; all protocols share the same lifecycle.
- * @see {@link component://docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/transport.md}
  * @case id=connection_mapping_cancel,desc=`Cancel while mapping a route`,expect=`Acquisition exits without a late handshake`
  */
 export function acquireConnection<R extends { readonly name: string }, C>(
@@ -67,6 +70,7 @@ async function tryRoutes<R extends { readonly name: string }, C>(
       const attemptSignal = AbortSignal.any([signal, attempt.signal]);
       const context: ConnectionAttempt = {
         signal: attemptSignal,
+        expired: () => !options.signal?.aborted && (attempt.signal.aborted || timeout.signal.aborted),
         remainingMs: () => {
           if (performance.now() >= end) expire();
           attemptSignal.throwIfAborted();
@@ -86,9 +90,12 @@ async function tryRoutes<R extends { readonly name: string }, C>(
           route: route.name, attempt: index + 1, timeoutMs: Math.ceil(end - started),
         }, completion => {
           if (completion) {
+            completion.phase = "mapping";
+            context.observe = attributes => { Object.assign(completion, attributes); };
             const mappingStarted = performance.now();
             context.mapped = transport => {
               completion.transport = transport;
+              completion.phase = "handshake";
               completion.mappingMs = performance.now() - mappingStarted;
             };
           }
