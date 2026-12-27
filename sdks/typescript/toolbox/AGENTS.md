@@ -58,5 +58,5 @@ toolbox/
 
 ## References
 
-- [访问架构与复用边界](../../../docs/access.md)
-- [平台工具箱契约](../../../docs/toolbox.md)
+- [访问架构与复用边界](../../../docs/common/access.md)
+- [平台工具箱契约](../../../docs/toolbox/README.md)

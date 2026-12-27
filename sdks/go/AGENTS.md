@@ -32,12 +32,12 @@ sdks/go/
 
 - **case 贴着 handler**：marker grammar 与 plural `specs[]` / `binding.spec_id` 由 spec-case 持有；casegen 用 Go AST 纯静态扫描，不 import、不运行被测服务。
 - **执行身份**：测试以字面量 `caserun.Ref("<canonical-caseset>", "<case-id>")` 绑定资产。CaseSet 内 case id 唯一；variant 在同一 CaseRun 内展开，不重复声明 Ref。
-- **证据与复评**：Runner `Outcome` 是 Observation，一次 CaseRun（Case + variant）是 Unit；`testrun.Run` 收集的可复判 Unit facts 对齐 Dataset，本次选择的 judge/assertion 直接定义评估侧重点，Verdict 和后续报告从对应 Worksheet 投影。Go 与 Python 共享这些语义，不要求公开 API 同形；详见 [`../../docs/evaluation.md`](../../docs/evaluation.md#dataset-与反复评估)。
+- **证据与复评**：Runner `Outcome` 是 Observation，一次 CaseRun（Case + variant）是 Unit；`testrun.Run` 收集的可复判 Unit facts 对齐 Dataset，本次选择的 judge/assertion 直接定义评估侧重点，Verdict 和后续报告从对应 Worksheet 投影。Go 与 Python 共享这些语义，不要求公开 API 同形；详见 [`../../docs/common/evaluation.md`](../../docs/common/evaluation.md#dataset-与反复评估)。
 - **coverage gate 不生成测试体**：`casegen check` 要求每个 marker 恰有一个 Ref，并拒绝 missing/orphan/duplicate/dynamic ref。测试过程代码归消费方，框架不维护 scaffold/meta 区域。
 - **生命周期失败语义**：judge mismatch 用 `caserun.Fail` → fail；请求、环境、timeout、cleanup 异常 → error；cleanup 独立 context 且总执行。
 - **Run 是运行出口**：消费仓用 `testrun.Run.Assert` 记录每个 CaseRun，并在 `TestMain` 调 `testrun.Run.Main`；统一写入 `runs/<scope>/<run-id>/verdict.json`，未执行任何 Case 时不制造空 run。`testrun` 只是 Go testing adapter，稳定模型仍是 CaseRun → Run → Verdict。
 - **跨语言行为由 fixture 约束**：`../../conformance/e2e/caserun.yaml` 同时被 Python/Go 测试消费，固定阶段顺序、状态、cleanup、variant/facets 与 Verdict rollup 语义。
-- **平台工具箱保持中立**：`toolbox/kube` 只执行 namespace-scoped 的 Kubernetes 操作、稳定等待和证据采集，不解释业务 Worker、Case、故障场景或 Verdict；目标 selector、注入时机与通过条件由消费方拥有。详见 [`../../docs/toolbox.md`](../../docs/toolbox.md)。
+- **平台工具箱保持中立**：`toolbox/kube` 只执行 namespace-scoped 的 Kubernetes 操作、稳定等待和证据采集，不解释业务 Worker、Case、故障场景或 Verdict；目标 selector、注入时机与通过条件由消费方拥有。详见 [`../../docs/toolbox/README.md`](../../docs/toolbox/README.md)。
 - **单行 marker 天然躲开 gofmt**：每个 `+case` 是一行，没有续行就没有 Go 1.19+ doc-comment 把续行改 tab 缩进的问题。
 - **import 路径**：四层在 `e2e/` 下，如 `github.com/compforge/quality-harness/sdks/go/e2e/core`。
 
@@ -55,7 +55,7 @@ go run github.com/compforge/quality-harness/sdks/go/cmd/casegen check --source .
 
 ## References
 
-- 跨 Harness 环境操作与观测工具箱：[`../../docs/toolbox.md`](../../docs/toolbox.md)
+- 跨 Harness 环境操作与观测工具箱：[`../../docs/toolbox/README.md`](../../docs/toolbox/README.md)
 - 跨语言约定（case/config schema）：[`../../spec/conventions.md`](../../spec/conventions.md)
 - `+case` 注解 fixture：[`e2e/contract/testdata/src/sandbox.go`](e2e/contract/testdata/src/sandbox.go)
 

@@ -25,7 +25,7 @@ function networkFailure(error: unknown): string | undefined {
 /**
  * @spec A path owns its TCP evidence. Only the probe is shared, never a protocol session.
  * @case id=tcp_retry,desc=`Two borrowers arrive after cooldown`,expect=`One probes, each authenticates independently`
- * @see {@link component://docs/access.md}
+ * @see {@link repo://docs/common/access.md}
  */
 export class TcpHealth {
   readonly #entries = new Map<string, Entry>();

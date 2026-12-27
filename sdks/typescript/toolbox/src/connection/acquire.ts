@@ -33,7 +33,7 @@ export interface Acquisition<R, C> {
  * @spec Cancellation keeps its original reason; a late successful connection is closed, never published.
  * @rule Only connection preparation enters this function. Commands and queries must never be replayed.
  * @why Protocol adapters own partial handles and error classification; all protocols share the same lifecycle.
- * @see {@link component://docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/transport.md}
  * @case id=connection_mapping_cancel,desc=`Cancel while mapping a route`,expect=`Acquisition exits without a late handshake`
  */
 export function acquireConnection<R extends { readonly name: string }, C>(

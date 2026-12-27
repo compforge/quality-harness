@@ -45,7 +45,7 @@ Case 有两个编写前端：
 两条路径共享 CaseSet + case id 身份。文件名、测试函数名、handler 名和 marker group 都不是运行身份。
 
 Case 的内容和身份固定测试意图；variant、阶段预算、prepare / cleanup 和长时间等待属于
-[CaseRun 执行](execution.md#caserun)。
+[CaseRun 执行](../common/execution.md#caserun)。
 
 ## Spec binding
 
@@ -119,6 +119,6 @@ go run github.com/compforge/quality-harness/sdks/go/cmd/casegen check \
 ## References
 
 - 资产与 binding 真源：[spec-case](https://github.com/compforge/spec-case)
-- Python e2e 代码地图：[`../sdks/python/e2e_harness/AGENTS.md`](../sdks/python/e2e_harness/AGENTS.md)
-- Go CaseRun 与 coverage gate：[`../sdks/go/AGENTS.md`](../sdks/go/AGENTS.md)
-- 统一 Verdict：[`../spec/verdict-schema.yaml`](../spec/verdict-schema.yaml)
+- Python e2e 代码地图：[`../../sdks/python/e2e_harness/AGENTS.md`](../../sdks/python/e2e_harness/AGENTS.md)
+- Go CaseRun 与 coverage gate：[`../../sdks/go/AGENTS.md`](../../sdks/go/AGENTS.md)
+- 统一 Verdict：[`../../spec/verdict-schema.yaml`](../../spec/verdict-schema.yaml)

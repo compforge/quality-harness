@@ -26,7 +26,7 @@ contribute to one explicitly attributed Session. The complementary views follow 
 actual request messages → Prompt View; loop execution → ATIF Trajectory → SessionView;
 business work across loops and operations → JobView. SessionView may also come directly from other
 recordings; it does not replace ATIF storage. Scores remain separate, with trajectory/step evidence.
-See [facts and views](../../../docs/trajectory.md#事实来源与视图投影) for identities and boundaries.
+See [facts and views](../../../docs/domains/trajectory.md#事实来源与视图投影) for identities and boundaries.
 
 ## Browse recorded trajectories
 
@@ -121,7 +121,7 @@ A `Smell` describes an observable pattern and gives counterexamples. Select dete
 For example, `RepeatedToolCallDetector` matches identical arguments, `ToolCallLoopDetector` finds
 repeating batches, and `RepeatedToolObservationDetector` flags changed arguments with identical
 text results. `TextRepetitionDetector` scans individual agent text parts for repeated fragments.
-See [detection boundaries](../../../docs/trajectory.md#trajectory-smells) before interpreting a match.
+See [detection boundaries](../../../docs/domains/trajectory.md#trajectory-smells) before interpreting a match.
 
 ```python
 from trajectory_harness.observation import DetectorSpec, Smell
@@ -309,7 +309,7 @@ and references to trajectory IDs. Historical runs are report inputs rather than 
 avoiding quadratic storage. Without a domain verdict policy, successful analysis is `skipped`
 rather than silently treating findings as gates.
 
-See [`../../../docs/trajectory.md`](../../../docs/trajectory.md) for the model and
+See [`../../../docs/domains/trajectory.md`](../../../docs/domains/trajectory.md) for the model and
 its boundary with eval/trace analysis.
 
 ### Session and Global measurements
@@ -319,7 +319,7 @@ Session summaries with Step evidence and one Global summary without a Session di
 names, units and declared aggregation, so new registered measurers require no metric-specific rendering code.
 Missing values remain null with coverage/status; measured zero remains zero. `TrajectoryReportBuilder` exports
 `measurement-views.json` and renders both tables; offline rerender never executes the analysis plugins again.
-See the repository's `docs/trajectory.md` for scope and aggregation rules.
+See the repository's `docs/domains/trajectory.md` for scope and aggregation rules.
 
 ## Offline rankings
 

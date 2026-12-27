@@ -135,7 +135,7 @@ export class PodRelayTransport extends ManagedTcpTransport {
   /**
    * @spec Only readiness probes can move to another candidate. All probes share one startup budget.
    * @case id=relay_probe_failure,desc=`One container rejects exec`,expect=`Another ready container starts the shared relay`
-   * @see {@link component://docs/toolbox.md}
+   * @see {@link repo://docs/toolbox/transport.md}
    */
   async #select(): Promise<RelayPod> {
     const deadline = performance.now() + this.options.startupTimeoutMs;
@@ -226,7 +226,7 @@ export class PodRelayTransport extends ManagedTcpTransport {
   /**
    * @spec Only a failed shared mapping releases its slot. A cancelled waiter leaves the mapping running.
    * @case id=relay_mapping_retry,desc=`Forward fails at capacity`,expect=`A later connect shares one fresh mapping`
-   * @see {@link component://docs/toolbox.md}
+   * @see {@link repo://docs/toolbox/transport.md}
    */
   connect(endpoint: DialEndpoint, attempt?: ConnectionAttempt): Promise<DialEndpoint> {
     this.signal.throwIfAborted();

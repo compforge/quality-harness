@@ -150,7 +150,7 @@ def documents(paths: Sequence[Trajectory]) -> list[list[Trajectory]]:
 
 
 @spec("ATIF wire records are NDJSON, including when persisted beside a Dataset")
-@link("repo://docs/trajectory.md")
+@link("repo://docs/domains/trajectory.md")
 def atif_lines(paths: Sequence[Trajectory]) -> Iterator[str]:
     document = (paths[0].document if paths else None) or DocumentContext()
     if paths and any(p.document is not paths[0].document for p in paths):

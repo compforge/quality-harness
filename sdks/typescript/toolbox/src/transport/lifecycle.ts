@@ -7,7 +7,7 @@ import type { TransportPath } from "./index";
 /**
  * @spec A transport selects and prepares access paths; protocol establishment is supplied by the client.
  * @rule Borrowed routes are never disposed by their consumers. Register resource-owning routes with ClientManager.
- * @see {@link component://docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/transport.md}
  */
 export class Transport implements TransportContract {
   #state: TransportState = "idle";

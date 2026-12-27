@@ -24,7 +24,7 @@ A confirmed connect failure affects only that host and port on that instance. Th
 cooldown probes the address. Each client still owns its own authentication and session.
 For Kubernetes Service discovery and shared tunnels, use
 `clients.get(ServicePortForwardTransport.provider(environment, namespace))`. The [Pod relay example](#shared-pod-relay-transport)
-uses the same environment for discovery and exec. See the [access model](../../../docs/access.md) for ownership and recovery.
+uses the same environment for discovery and exec. See the [access model](../../../docs/common/access.md) for ownership and recovery.
 
 A `TcpPath` can supply a mapping callback alone. A managed `TcpTransport` also exposes lifecycle,
 identity, state and per-address reachability. A local tunnel failure cannot establish remote reachability.
@@ -197,7 +197,7 @@ failures retain an unknown connection error. Native exec with a kubeconfig proxy
 Bun cannot reliably release proxy sockets or preserve TLS name overrides. This restriction does
 not apply to the kubectl stdin path. Neither path bypasses proxy or TLS checks.
 Port-forward also uses kubectl.
-See [the shared Workload model](../../../docs/runtime.md#workload).
+See [the shared Workload model](../../../docs/common/runtime.md#workload).
 
 ```ts
 import { ClientManager, EnvironmentContext } from "@compforge/harness-toolbox";
@@ -324,7 +324,7 @@ Other backends can implement Common's `LogClient<Target>` with a `LogCaptureSess
 `undefined` to disable reuse. Honor the bounded request's signal and byte limit, emit through its
 `onRecord`, and report actual bytes read and coverage. Unknown timestamps stay unset.
 
-See [toolbox contracts](../../../docs/toolbox.md) for ownership and cross-language semantics.
+See [toolbox contracts](../../../docs/toolbox/README.md) for ownership and cross-language semantics.
 
 ## Access S3 objects
 
@@ -500,7 +500,7 @@ socket recovery can replay a failed request below the driver; Node retains conne
 ResourceAccess, use explicit deadlines/item/page budgets, and retain read coverage independently.
 Use `client.clusterResources()` for Nodes and all-namespace Pods; normal client methods retain their
 configured namespace. A forbidden cluster read records `permission_denied`; it does not block a
-separate namespace-scoped Workload read. See [compute collection](../../../docs/toolbox.md#compute-evidence).
+separate namespace-scoped Workload read. See [compute collection](../../../docs/toolbox/kubernetes.md#compute-evidence).
 
 ### Connection acquisition deadlines
 

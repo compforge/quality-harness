@@ -18,7 +18,7 @@ class HTTPClient(httpx.AsyncClient):
     """Native HTTP streaming/pooling; route and TLS identity remain independent.
 
     @rule Clients close before their borrowed Transport. No request replay or direct fallback.
-    @link component://docs/toolbox.md
+    @link repo://docs/toolbox/http.md
     """
 
     def __init__(

@@ -46,7 +46,7 @@ def step(index, identity="root", **fields):
     "atif_delta",
     "Interleaved branch steps retain IDs, media, session and extension evidence",
 )
-@link("repo://docs/trajectory.md")
+@link("repo://docs/domains/trajectory.md")
 def test_interleaved_delta_roundtrip(tmp_path: Path):
     parts = [
         {"type": "text", "text": "sample"},
@@ -261,7 +261,7 @@ def test_action_duration_and_retries_are_independent_of_inference_time():
 @case(
     "atif_viewer", "Offline reports scope IDs by file and keep recorded content inert"
 )
-@link("repo://docs/trajectory.md")
+@link("repo://docs/domains/trajectory.md")
 def test_viewer_directory(tmp_path: Path):
     text = "</script><script>window.unsafe = true</script>"
     recording = document(

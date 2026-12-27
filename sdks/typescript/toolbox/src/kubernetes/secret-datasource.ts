@@ -33,7 +33,7 @@ function secretTarget(target: KubernetesSecretTarget): Readonly<KubernetesSecret
 /**
  * @spec Only declared UTF-8 keys enter results; Kubernetes failures retain their kind and never become missing keys.
  * @rule The borrowed resource access owns transport capacity and byte limits; request deadlines and cancellation flow through get.
- * @see {@link component://../../../docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/kubernetes.md}
  */
 export class KubernetesSecretClient implements Client {
   readonly keys: readonly string[];

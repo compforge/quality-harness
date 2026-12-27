@@ -106,7 +106,7 @@ export class PodFileClient extends BoundedFileClient {
 /**
  * @spec One explicit Pod/container and one caller-declared acquisition group; discovery belongs to consumers.
  * @rule Borrow Kubernetes access from the root manager; file clients never dispose that shared dependency.
- * @see {@link component://../../../docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/README.md#文件数据源}
  */
 export class PodFileDataSource extends FileDataSource<PodFileClient> {
   readonly paths: readonly string[];

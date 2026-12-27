@@ -14,7 +14,7 @@ Measurement 描述客观发生的行为，计算口径不包含好坏判断；De
 阈值和预期产生 Finding，并可读取 Measurement。Measurement 可归属于 trace 或 node，
 由自己的 kind 标识计算类型。View 只选择和组织已有属性，renderer 只转换输出格式。
 
-跨语言行为以 [规范](../spec/trace-harness.md)、`schema/trace/` 和 `conformance/trace/`
+跨语言行为以 [规范](../../spec/trace-harness.md)、`schema/trace/` 和 `conformance/trace/`
 为准。Python 与 TypeScript 遵守共享契约，功能覆盖可以不同；下面的 SDK 设计不自动代表
 其他语言已实现相同能力。
 
@@ -50,7 +50,7 @@ trace 解释执行过程，eval 评估产出质量，perf 验证负载下的性�
 | TraceHarness | 分析配置的作用域 owner，显式组合业务贡献并执行分析和投影 |
 | Observation SessionView | 从 trace 提取的 agent 语义表示，保留 Node / span 溯源 |
 
-按照 [Dataset 与复评](evaluation.md#dataset-与反复评估)，Node 可以作为 Observation，
+按照 [Dataset 与复评](../common/evaluation.md#dataset-与反复评估)，Node 可以作为 Observation，
 `trace_id + node_id` 定义 node-grain Unit。固定的事实和来源构成可复评 Dataset；
 本轮 Measurement / Finding 属于 EvaluationRun 的 Worksheet，不写回 Dataset。
 提升到 request、trace 或 trajectory 粒度时，需要明确自己的 Unit key 和 Worksheet。
@@ -98,20 +98,20 @@ select 圈定固定成员，detect 执行选定的判读；measure 作为可选�
 统一入口以加载策略选择按需或预加载，单条 / batch、是否生成 HTML 均不决定该策略；
 预加载与按需加载共享数据语义、缓存和资源预算。
 
-- [业务贡献与 Detector](../sdks/python/trace_harness/docs/contributions.md)：业务接口、依赖与执行边界。
-- [数据加载](../sdks/python/trace_harness/docs/load.md)：字段依赖、按需读取、预加载、缓存与资源生命周期。
-- [单条分析](../sdks/python/trace_harness/docs/single.md)：单 trace 分析、call stack、HTML 与下钻。
-- [Batch 分析](../sdks/python/trace_harness/docs/batch.md)：Dataset、有限内存执行、统计与版本对比。
-- [Python SDK](../sdks/python/trace_harness/AGENTS.md)：代码地图和开发约定。
-- [TypeScript SDK](../sdks/typescript/trace-harness/README.md)：接入与支持范围。
+- [业务贡献与 Detector](../../sdks/python/trace_harness/docs/contributions.md)：业务接口、依赖与执行边界。
+- [数据加载](../../sdks/python/trace_harness/docs/load.md)：字段依赖、按需读取、预加载、缓存与资源生命周期。
+- [单条分析](../../sdks/python/trace_harness/docs/single.md)：单 trace 分析、call stack、HTML 与下钻。
+- [Batch 分析](../../sdks/python/trace_harness/docs/batch.md)：Dataset、有限内存执行、统计与版本对比。
+- [Python SDK](../../sdks/python/trace_harness/AGENTS.md)：代码地图和开发约定。
+- [TypeScript SDK](../../sdks/typescript/trace-harness/README.md)：接入与支持范围。
 
 ## 跨语言加载能力
 
-Python 与 TypeScript 共享 [加载契约](../spec/trace-loading.md)。Source 提供证据，Session 管理读取与
+Python 与 TypeScript 共享 [加载契约](../../spec/trace-loading.md)。Source 提供证据，Session 管理读取与
 活动 trace，Dataset 固定成员；按需和预加载共享缓存与资源边界。业务声明字段／fact 依赖，框架
 在纯计算前准备证据。两端存储布局独立，跨语言对齐行为与 Analysis IR，不直接互读私有缓存目录。
 
-TypeScript 的接入步骤与资源限制见 [加载指南](../sdks/typescript/trace-harness/docs/loading.md)。
+TypeScript 的接入步骤与资源限制见 [加载指南](../../sdks/typescript/trace-harness/docs/loading.md)。
 
 ## Tool command name 与解析边界
 

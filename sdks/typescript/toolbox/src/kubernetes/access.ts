@@ -83,7 +83,7 @@ export class KubernetesAccess implements Client {
   /**
    * @spec Resource operations return API objects and structured errors, sharing one root HTTP transport.
    * @rule Namespace views borrow the root lifecycle; reads never fall back to command execution.
-   * @see {@link docs/toolbox.md}
+   * @see {@link repo://docs/toolbox/kubernetes.md}
    */
   get(ref: ResourceRef, options?: ResourceRequestOptions) {
     return this.#track(() => this.#resourceAccess().get(

@@ -40,7 +40,7 @@ function issue(source: KubernetesEnvironmentIssue["source"], error: unknown): Ku
  * @spec Inspect only the supplied WorkloadInstance and its Node. Discovery and sampling belong to the caller.
  * @rule Reject a Pod already replaced at the identity read; later name-addressed exec is not atomic with that read.
  * @rule ip_forward is Pod-netns scoped; OS metadata comes from Node status.nodeInfo, never the container image.
- * @link docs/toolbox.md
+ * @link repo://docs/toolbox/kubernetes.md
  */
 export async function inspectKubernetesEnvironment(access: KubernetesEnvironmentAccess, instance: WorkloadInstance,
   options: { timeoutMs: number; signal?: AbortSignal }): Promise<KubernetesEnvironmentInspection> {

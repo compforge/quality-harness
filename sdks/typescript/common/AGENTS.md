@@ -27,7 +27,7 @@ src/
 ## 关键约定
 
 - common 仅依赖标准库，不能反向依赖 toolbox、Doctor 或领域 Harness。
-- Service 关联不改变 DataSource 身份。Identity 标识领域对象，ClientKey 标识可复用的运行时配置，详见[访问架构](../../../docs/access.md)。
+- Service 关联不改变 DataSource 身份。Identity 标识领域对象，ClientKey 标识可复用的运行时配置，详见[访问架构](../../../docs/common/access.md)。
 - 消费方扩展 Service 和 Environment，不复制其身份模型；静态声明不执行发现，也不证明目标存在。
 - 保持 Node ESM 发布产物可用；使用 `make lint`、`make test` 验证，版本独立维护。
 

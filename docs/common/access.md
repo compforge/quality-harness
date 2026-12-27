@@ -1,6 +1,6 @@
 # 基础设施访问架构设计
 
-本文以 TypeScript SDK 为例。协议用法见 [Toolbox](toolbox.md)。
+本文以 TypeScript SDK 为例。协议用法见 [Toolbox](../toolbox/README.md)，路径选择与探测见[连接与通道](../toolbox/transport.md)。
 
 一次执行要分别读取订单库和库存库。两个库共用一个 MySQL 地址，账号和连接池各自独立。
 如果执行机无法直连该地址，两个客户端都可以经同一个中继访问。第一个客户端已经等到直连超时，
@@ -105,9 +105,9 @@ Toolbox 不解释业务数据。一次执行的资源边界见 [执行生命周�
 
 ## 身份和复用范围
 
-[Identity](../sdks/typescript/common/src/identity.ts) 约定由模型定义相等条件。
+[Identity](../../sdks/typescript/common/src/identity.ts) 约定由模型定义相等条件。
 以 DataSource 为例，目标视角的 `id()` 回答“访问的是哪份数据”。访问方视角的
-[ClientKey](../sdks/typescript/common/src/access/client-key.ts) 回答“能否借用同一个运行时实例”。
+[ClientKey](../../sdks/typescript/common/src/access/client-key.ts) 回答“能否借用同一个运行时实例”。
 同一用户也可能需要不同的连接策略。Manager 在创建实例前就要判断能否复用，所以由 Provider 提供键。
 `get(provider)` 合并相同键的初始化。`create(factory)` 每次新建，只需要构造能力，
 调用方可以提前释放该实例，根执行仍会幂等清理。两种方式通过 `get` 借用的依赖都由根执行管理。
@@ -193,10 +193,10 @@ Transport 自身记录 `idle → initializing → ready`，启动失败或控制
 
 ## TypeScript 接入
 
-- [Endpoint](../sdks/typescript/common/src/access/endpoint.ts) 的 `id()` 表示逻辑入口。
+- [Endpoint](../../sdks/typescript/common/src/access/endpoint.ts) 的 `id()` 表示逻辑入口。
   消费方原先的局部名称改用 `EndpointDeclaration.name`，描述和 Workload 也留在声明上。
-- [ClientManager](../sdks/typescript/common/src/access/client-manager.ts) 管理实现 `Lifecycle` 的资源。
+- [ClientManager](../../sdks/typescript/common/src/access/client-manager.ts) 管理实现 `Lifecycle` 的资源。
   同一根执行中，各 Provider 在初始化时通过 `clients.get` 借用同一配置的 Transport，根执行结束后统一释放。
-- [TCP 连接](../sdks/typescript/toolbox/src/transport/tcp.ts) 允许用 `TcpPath` 接入轻量映射函数。
+- [TCP 连接](../../sdks/typescript/toolbox/src/transport/tcp.ts) 允许用 `TcpPath` 接入轻量映射函数。
   MySQL、Redis 和 OpenSearch 通过 Toolbox 受管路径建立连接，只有实际直连时才共享 TCP 可达性。
   本机转发端口的状态无法证明远端目标可达。独立创建的 Transport 各自维护状态。

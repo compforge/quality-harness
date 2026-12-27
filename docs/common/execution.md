@@ -1,8 +1,8 @@
 # 执行与证据生成
 
 公共层统一执行后的事实与产物；领域 Engine 拥有调度、调用和生命周期。
-执行消费稳定的 [Case](case.md) 与选定的 [运行目标](runtime.md)，形成可追溯的 Outcome。
-已有 trace / trajectory 可直接采集为 Observation；事实的复评见 [评估](evaluation.md)，产物与呈现见 [报告](report.md)。
+执行消费稳定的 [Case](../domains/case.md) 与选定的 [运行目标](runtime.md)，形成可追溯的 Outcome。
+已有 trace / trajectory 可直接采集为 Observation；事实如何复评和呈现见[评估与结果交付](evaluation.md)。
 
 ## 执行对象
 
@@ -61,7 +61,7 @@ Python HTTP E2E 的 Service 在 `operations` 中声明具名 Operation、HTTP me
 每个可执行 Case 通过 `input.operation` 引用当前 Service 中的 Operation 名称，提供
 `path_params`、query、headers 和 body。执行器在发送首个请求前检查整批 Case 的绑定，
 用声明的 method 和路由构造请求，并在 OperationRun 中保留同一个 Operation 身份。
-可运行示例见 [API Case](../examples/api-test/README.md)。
+可运行示例见 [API Case](../../examples/api-test/README.md)。
 
 ## 根执行与访问资源
 
@@ -182,4 +182,4 @@ profile 名和部署声明不能代替真实探测；要求拒绝 ptrace 的测�
 环境外层的 `healthy` 也不能替代领域结果。对缺失证据保留 error / unavailable 等状态，避免把未知表示为成功。
 
 Verdict 是否存在及其判定标准由领域契约决定。Perf 当前报告执行状态与请求观测，业务判断单独保存；
-具体见 [Perf 契约](../spec/perf-contract.md)。机器输出与人类报告见 [报告](report.md)。
+具体见 [Perf 契约](../../spec/perf-contract.md)。机器输出与人类报告见 [报告](evaluation.md#产物与报告)。

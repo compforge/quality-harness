@@ -32,7 +32,7 @@ function errorCode(error: unknown): number | string | undefined {
 /**
  * @spec A span observes one invocation and returns its original promise, including shared in-flight work.
  * @rule Pass only diagnostic labels and counters. Never forward client identities, payloads or error messages.
- * @see {@link component://docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/observability.md}
  */
 export function traceAccess<T>(name: string, attributes: Readonly<AccessAttributes>,
   work: (completion?: AccessAttributes) => Promise<T>, signal?: AbortSignal): Promise<T> {

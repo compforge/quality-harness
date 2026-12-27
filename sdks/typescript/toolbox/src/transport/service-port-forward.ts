@@ -10,7 +10,7 @@ import type { StartPortForward } from "../kubernetes/port-forward";
 /**
  * @spec One manager-owned transport shares forwards across protocol clients in the same namespace.
  * @rule Cancelling a borrower does not stop a shared forward; root disposal releases it.
- * @see {@link component://docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/transport.md}
  */
 export class ServicePortForwardTransport extends ManagedTcpTransport {
   readonly name = "port-forward";

@@ -30,7 +30,7 @@ export interface FileClient extends Client {
  * A nonempty group of distinct paths that the caller declares can be acquired together.
  * @why The source is the acquisition unit; grouping does not require consumers to guess transport capabilities.
  * @rule clientKey identifies access and the group, not cached contents or a Service-owned alias.
- * @see {@link component://../../../docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/README.md#文件数据源}
  */
 export abstract class FileDataSource<C extends FileClient = FileClient> implements DataSource<C> {
   readonly kind = "file";

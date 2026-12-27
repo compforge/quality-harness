@@ -8,7 +8,7 @@ import { logTimestampNanos } from "./timestamp";
 /**
  * @spec A session belongs to one source. Only stable instances with absolute windows share a read.
  * @rule Limit network work once. Replay structured records to each sink independently.
- * @see {@link repo://docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/observability.md}
  */
 export class LogCaptureSession implements Client {
   readonly #replay: LogReplay;

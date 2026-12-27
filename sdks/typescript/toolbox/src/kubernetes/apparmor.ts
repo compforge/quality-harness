@@ -18,7 +18,7 @@ export interface AppArmorUnconfinedAdmissionResult {
  * @spec Probe AppArmor Unconfined admission as the supplied ServiceAccount using server-side dry-run only.
  * @rule Admission acceptance does not prove Node support. Generic RBAC/auth/transport failures remain unknown.
  * @rule Caller owns target selection, authorization and executor lifecycle; no workload or Service discovery occurs.
- * @link docs/toolbox.md
+ * @link repo://docs/toolbox/kubernetes.md
  */
 export async function probeAppArmorUnconfinedAdmission(executor: Pick<Executor, "run">,
   input: AppArmorUnconfinedAdmissionInput, options: { timeoutMs: number; signal?: AbortSignal }): Promise<AppArmorUnconfinedAdmissionResult> {

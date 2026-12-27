@@ -59,7 +59,7 @@ class MeasurementViews:
 
 
 @spec("Project each recorded trajectory once across shared Sessions")
-@link("repo://docs/trajectory.md")
+@link("repo://docs/domains/trajectory.md")
 def measurement_views(
     run: TrajectoryAnalysisRun, *, trajectories: Sequence[Trajectory] = ()
 ) -> MeasurementViews:

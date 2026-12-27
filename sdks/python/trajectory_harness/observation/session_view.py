@@ -84,7 +84,7 @@ def _response(path: Trajectory, step: Step) -> CallResponse | None:
 @spec(
     "Project explicit session IDs and preserve action ownership without guessing model inputs"
 )
-@link("repo://docs/session.md")
+@link("repo://docs/domains/session.md")
 def session_views(trajectories: Sequence[Trajectory]) -> tuple[SessionView, ...]:
     grouped: dict[str, SessionView] = {}
     for path in trajectories:

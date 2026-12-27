@@ -23,7 +23,7 @@ interface PooledAgent { key: string; agent: Agent; users: number }
  * @spec One root transport owns HTTP connections across resource kinds and namespaces.
  * @rule Credentials refresh per request; TLS/proxy changes retire the old pool after its active reads finish.
  * @rule Deadlines cover queueing, authentication and response consumption; failed requests are never replayed.
- * @see {@link docs/toolbox.md}
+ * @see {@link repo://docs/toolbox/kubernetes.md}
  */
 export class KubernetesResourceTransport implements ResourceAccess {
   readonly #config = new KubeConfig();

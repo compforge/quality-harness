@@ -35,8 +35,7 @@ Product 可以由多个 Component 组成，公共 Component 也可以服务多�
 
 ## Identity 与序列化
 
-Identity 是公共身份协议，提供返回字符串的 `id()`（Go：`ID()`）。具体模型定义标识格式与唯一性范围；
-同一业务身份返回相同标识，描述性元数据不参与标识。
+[Common 的 Identity](README.md#identity) 由各模型定义标识格式和唯一性范围。
 Repository 实现 Identity，标识为 `forge.name + "/" + path`，例如 `github/compforge/quality-harness`；
 `forked_from` 不参与标识。该标识由当前 Forge 名称与仓库路径派生，改名或迁移会改变标识，
 不承诺平台原生 ID 的永久稳定性。TypeScript 提供具体的 `Repository` 类，
@@ -188,7 +187,7 @@ Service.operations 是声明源，Graph 和 Observation model 按需在内存组
 `ObservationDefinition` 定义测量值及测量方式，例如搜索完成速率的单位、分类和查询表达式。
 将声明放在 Service、Operation 或 Workload 的 `observes` 中，该对象就是观测目标。
 同一份声明可以复用。Workload 名称限定在所属 Service 内，查询表达式决定实际测量范围。
-声明模型由 Common 提供，见 [TypeScript](../sdks/typescript/common/src/observe.ts) 和 [Python](../sdks/python/common/harness_common/observe.py)。
+声明模型由 Common 提供，见 [TypeScript](../../sdks/typescript/common/src/observe.ts) 和 [Python](../../sdks/python/common/harness_common/observe.py)。
 
 对 MetricDB 观测，Toolbox 按后端选择声明、绑定参数。每个指标在选定后端应有一个匹配的声明。
 TypeScript Toolbox 还能根据 Kubernetes Workload 自动生成 CPU、内存用量和配额的观测，并按 Service 汇总。

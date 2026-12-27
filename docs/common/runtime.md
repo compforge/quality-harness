@@ -180,4 +180,4 @@ const snapshot: ResourceSnapshot<{ pod: string }> = {
 toolbox 的 Host 命令支持 local / SSH，Helm 等命令行工具使用这条路径。
 `KubernetesEnvironment.create_client` 选择本地池或 Host-native worker，提供统一的
 原生资源操作。底层连接池 provider 是 toolbox 私有实现，只管理当前进程的 API 池，避免误读远端同名
-kubeconfig。访问通道与恢复边界见 [工具箱](toolbox.md)。
+kubeconfig。访问通道与恢复边界见[连接与通道](../toolbox/transport.md)。
