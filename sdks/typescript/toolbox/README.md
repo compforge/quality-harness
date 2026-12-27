@@ -16,6 +16,15 @@ claiming snapshot consistency; callers supply cancellation and decide how to per
 Protocol adapters have separate entry points; importing lifecycle or transport contracts does
 not load database or Kubernetes drivers.
 
+## Sharing a transport
+
+Borrow `clients.get(DirectTransport.provider(scope, cooldownMs))` from the same root manager to share
+direct TCP reachability across MySQL, Redis and OpenSearch clients. The default cooldown is 30 seconds.
+A confirmed connect failure affects only that host and port on that instance. The next borrower after
+cooldown probes the address. Each client still owns its own authentication and session.
+A `TcpPath` can supply a mapping callback alone. A managed `TcpTransport` also exposes lifecycle,
+identity, state and per-address reachability. A local tunnel failure cannot establish remote reachability.
+
 ## HTTP requests
 
 `HttpClient` borrows the same `Transport` as other protocol clients, keeping the logical Host and
@@ -29,7 +38,7 @@ import { DirectTransport } from "@compforge/harness-toolbox/transport";
 
 const clients = new ClientManager();
 try {
-  const route = await clients.get({ clientKey: "direct", createClient: () => new DirectTransport() });
+  const route = await clients.get(DirectTransport.provider());
   const http = await clients.create({ createClient: (_clients, signal) => new HttpClient(
     { endpoint: "https://service.example" }, route,
     { concurrency: 4, connectTimeoutMs: 5000, requestTimeoutMs: 10000, maxResponseBytes: 1024 * 1024 },
@@ -524,8 +533,8 @@ validateEndpoint(endpoint); // Pure validation; no DNS or I/O.
 
 The URL projection drops credentials, path, query and fragment, and unbrackets IPv6 hosts.
 HTTP(S), WS(S) and FTP have default ports. The `tls` scheme requires a port and sets `secure: true`.
-Other schemes require an explicit port and leave
-`secure` unspecified; callers supply any encryption requirement from their protocol configuration.
+Other schemes require an explicit port and default to `secure: false`.
+Use `mysqlEndpoint` or `redisEndpoint` with an explicit encryption requirement for those protocols.
 Errors do not expose the original URL. Keep the full URL separately for resource access.
 
 `secure` replaces `tls` in probe inputs and result targets. HTTPS/WSS/TLS require `secure: true`;

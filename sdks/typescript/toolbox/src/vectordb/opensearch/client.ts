@@ -4,7 +4,8 @@ import { raceSignal } from "race-signal";
 import type { Client as ManagedClient } from "../../client";
 import type { ClientLifecycle } from "../../datasource";
 import { Client, Connection, errors } from "@opensearch-project/opensearch";
-import { Transport, isConnectionNetworkError } from "../../transport";
+import { endpointFromUrl } from "../../network/endpoint";
+import { ManagedTcpTransport, Transport, isConnectionNetworkError } from "../../transport";
 import { ToolboxError, TimeoutError } from "../../errors";
 import type { SearchEngine, SearchQuery, SearchResult } from "./types";
 import { isIP } from "node:net";
@@ -218,33 +219,31 @@ export class OpenSearchClient implements ManagedClient, OpenSearchReadApi {
           open: async (transport, attempt) => {
             if (transport.kind !== "tcp") throw new Error("OpenSearch requires a TCP transport");
             this.lifecycle.onDiagnostic?.(`OpenSearch route start transport=${transport.name} target=${original.protocol}//${original.host} timeout_ms=${attempt.remainingMs()}`);
-            const endpoint = await transport.connect({ host: original.hostname,
-              port: Number(original.port || (original.protocol === "https:" ? 443 : 80)) }, attempt);
-            attempt.signal.throwIfAborted();
-            attempt.mapped?.(transport.name);
-            const url = new URL(original);
-            url.hostname = endpoint.host;
-            url.port = String(endpoint.port);
-            for (const [index, scheme] of schemes.entries()) {
-              url.protocol = scheme;
-              const engine = new OpenSearchEngine({ ...target, onDiagnostic: this.lifecycle.onDiagnostic,
-                node: url.toString(), authority: original.host, servername: target.servername ?? original.hostname });
-              try {
-                await engine.ping(attempt.signal, attempt.remainingMs());
-                const selected = new URL(original); selected.protocol = scheme;
-                this.#node = selected.toString().replace(/\/$/, "");
-                return { connection: engine, transport: transport.name };
-              } catch (error) {
-                try { await engine.close(); }
-                catch (cleanup) {
-                  this.#cleanupErrors.push(cleanup);
-                  throw new AggregateError([error, cleanup], "OpenSearch initialization and cleanup failed", { cause: error });
+            return ManagedTcpTransport.open(transport, endpointFromUrl(original), attempt, async endpoint => {
+              const url = new URL(original);
+              url.hostname = endpoint.host;
+              url.port = String(endpoint.port);
+              for (const [index, scheme] of schemes.entries()) {
+                url.protocol = scheme;
+                const engine = new OpenSearchEngine({ ...target, onDiagnostic: this.lifecycle.onDiagnostic,
+                  node: url.toString(), authority: original.host, servername: target.servername ?? original.hostname });
+                try {
+                  await engine.ping(attempt.signal, attempt.remainingMs());
+                  const selected = new URL(original); selected.protocol = scheme;
+                  this.#node = selected.toString().replace(/\/$/, "");
+                  return engine;
+                } catch (error) {
+                  try { await engine.close(); }
+                  catch (cleanup) {
+                    this.#cleanupErrors.push(cleanup);
+                    throw new AggregateError([error, cleanup], "OpenSearch initialization and cleanup failed", { cause: error });
+                  }
+                  attempt.signal.throwIfAborted();
+                  if (index === schemes.length - 1 || openSearchRetryReason(error) === undefined) throw error;
                 }
-                attempt.signal.throwIfAborted();
-                if (index === schemes.length - 1 || openSearchRetryReason(error) === undefined) throw error;
               }
-            }
-            throw new Error("OpenSearch has no protocol candidate");
+              throw new Error("OpenSearch has no protocol candidate");
+            });
           },
           close: engine => engine.close(),
           retryReason: openSearchRetryReason,

@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describeOpenSearchError, OpenSearchEngine, OpenSearchClient, openOpenSearch } from "../src/vectordb/opensearch";
-import { DirectTransport, type TcpTransport } from "../src/transport";
+import { DirectTransport, type TcpPath } from "../src/transport";
 import { Client } from "@opensearch-project/opensearch";
 import { TimeoutError, ToolboxError } from "../src/errors";
 
@@ -28,7 +28,7 @@ test("OpenSearch probes real driver connections, falls back, and reuses the sele
   });
   const routes: unknown[] = [];
   let connects = 0;
-  const fallback: TcpTransport = { kind: "tcp", name: "pod-relay", connect: async () => { connects++; return server.endpoint; } };
+  const fallback: TcpPath = { kind: "tcp", name: "pod-relay", connect: async () => { connects++; return server.endpoint; } };
   const client = new OpenSearchClient(async () => ({ node: "http://unreachable.invalid:9200", auth: { username: "reader", password: "secret" }, requestTimeoutMs: 500 }), new ManagedTransport([new DirectTransport(), fallback]), { onRoute: route => routes.push(route) });
   try {
     await Promise.all([client.initialize(), client.initialize()]);
@@ -67,7 +67,7 @@ test.each(["count", "search", "request"] as const)("OpenSearch %s disconnect is 
 
 test("OpenSearch exhausted routes retain a safe connection phase and the driver cause", async () => {
   let attempts = 0;
-  const route: TcpTransport = { kind: "tcp", name: "failed", connect: async () => {
+  const route: TcpPath = { kind: "tcp", name: "failed", connect: async () => {
     attempts++;
     throw Object.assign(new Error("private endpoint"), { code: "ENOTFOUND" });
   } };

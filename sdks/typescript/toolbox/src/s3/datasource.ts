@@ -1,5 +1,5 @@
 import { clientKey, type DataSource, type ClientManager } from "../datasource";
-import { DirectTransport, Transport, type TcpTransport } from "../transport";
+import { DirectTransport, Transport, type TcpPath } from "../transport";
 import { S3Client } from "./client";
 import type { S3Limits, S3Target } from "./types";
 
@@ -9,9 +9,9 @@ export class S3DataSource implements DataSource<S3Client> {
   readonly clientKey: string;
   readonly #target: S3Target;
   readonly #limits: S3Limits;
-  readonly #transport: TcpTransport;
+  readonly #transport: TcpPath;
   constructor(target: S3Target, limits: S3Limits,
-    route?: { key: string; transport: TcpTransport }) {
+    route?: { key: string; transport: TcpPath }) {
     // Snapshot configuration so key and factory cannot diverge after registration.
     this.#target = structuredClone(target);
     this.#limits = { ...limits };

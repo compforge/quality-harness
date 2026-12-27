@@ -1,3 +1,4 @@
+import { endpointFromUrl } from "../network/endpoint";
 import { HttpRequestTrace } from "./diagnostics";
 import { HttpRequest } from "@smithy/core/protocols";
 import { Readable } from "node:stream";
@@ -48,8 +49,7 @@ export class HttpClient implements Client, HttpApi {
         connectTimeoutMs: this.#limits.connectTimeoutMs, onRoute: this.lifecycle.onRoute,
         open: async (path, attempt) => {
           if (path.kind !== "tcp") throw new Error("HTTP requires a TCP transport");
-          return { connection: await path.connect({ host: endpoint.hostname.replace(/^\[|\]$/g, ""),
-            port: Number(endpoint.port || (endpoint.protocol === "https:" ? 443 : 80)) }, attempt), transport: path.name };
+          return { connection: await path.connect(endpointFromUrl(endpoint), attempt), transport: path.name };
         },
         close: () => {},
         retryReason: error => isConnectionNetworkError(error) ? String((error as NodeJS.ErrnoException).code) : undefined,

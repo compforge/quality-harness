@@ -4,6 +4,8 @@ Toolbox 提供可被测试、诊断和业务适配复用的协议 Client、Trans
 调用方选择目标、授权、执行时机、预算和判定标准；工具箱保留访问结果、失败原因与覆盖范围。
 中立生命周期契约归 common，具体协议和平台 I/O 归 toolbox，依赖方向为 toolbox → common → 标准库。
 
+关于 Endpoint 身份、Client 与 Transport 的职责划分及失败恢复，见[基础设施访问架构](access.md)。
+
 ## 客户端与生命周期
 
 TypeScript 平台工具箱位于 `sdks/typescript/toolbox`，独立发布为 `@compforge/harness-toolbox`；
@@ -21,6 +23,9 @@ Python 位于 `sdks/python/toolbox`，独立分发为 `harness-toolbox`。
   `get(provider)` 借用共享实例；`create(factory)` 每次创建可由 caller 提前销毁的实例，根结束时仍兜底回收。
 - **Transport**：选择和准备直连、端口转发、Pod relay 等有限的访问路径，拥有通道的创建、失效和关闭。
   TypeScript Transport 实现 common 的生命周期契约，可以与协议 Client 使用同一个 Manager，无需 TransportManager。
+
+TypeScript 的 `ClientProvider` 由 `ClientKey` 和 `ClientFactory` 组成。
+`get` 在构造前按键复用，`create` 只需要工厂。Client 和 Transport 都通过 `Lifecycle` 接入管理。
 
 TypeScript 协议 Client 接收已解析配置（或异步配置函数）和一个 Transport。
 配置语义归 provider，协议与握手归 Client，路径选择与准备归 Transport；`connection/acquire` 是内部算法。
@@ -185,14 +190,17 @@ does not poll forever. A Node child-process regression verifies natural exit aft
 
 ### TypeScript 环境、通道与数据源
 
-`KubernetesEnvironment` 描述环境并提供 `KubernetesAccess`。它与 Transport、数据客户端都遵守
-Client 生命周期，根 ClientManager 按依赖顺序创建并逆序释放。Pod 文件和日志直接借用环境的
-exec、get、logs 等能力。MySQL、Redis、HTTP 等协议客户端借用 Transport，负责建立协议会话。
+`KubernetesEnvironment` 描述环境并提供 `KubernetesAccess`。`KubernetesAccess`、Transport 和协议 Client
+都通过 `initialize()` 和 `dispose()` 接入根 ClientManager 的生命周期管理。Manager 按依赖顺序初始化并逆序释放。
+Pod 文件和日志直接借用环境的 exec、get、logs 等能力。MySQL、Redis、HTTP 等协议客户端借用 Transport，负责建立协议会话。
 
 `ServicePortForwardTransport.provider(environment, namespace)` 复用环境按 namespace 持有的
 ServicePortForwarder。关闭借用者时保留共享隧道。`PodRelayTransport.provider(environment, options)`
 借用相同环境做 Pod 发现、exec 和指定 Pod 的端口转发。Relay 控制进程及其专用监听随 Relay 释放。
 独立构造的 Transport 仍自行管理通道。
+
+`clients.get(DirectTransport.provider(scope, cooldownMs))` 让同一根执行里的协议 Client 共享直连实例。
+明确的 TCP 建连失败按目标地址冷却，默认 30 秒。身份验证失败和握手超时不会使其他账号跳过这条路径。
 
 Pod relay 按逻辑 host 和 port 复用映射。单个目标准备失败时，本次调用返回错误，helper 按请求 ID
 释放监听，再处理后续映射请求。下一次独立调用可以重试，已就绪的其他目标仍可用。
@@ -200,7 +208,7 @@ TypeScript 的并发调用共享建连过程，单个等待者取消只结束自
 按实际映射尝试记录耗时和状态，仅携带本次 relay 内的映射序号。控制通道失效会终止整个 relay。
 
 TypeScript 在启动 helper 前共用一个候选发现和探测时限。单个容器的 exec 连接失败或目标消失时继续尝试下一个容器，
-响应缺少退出码时仍尝试备用解释器。认证、授权、取消和预算耗尽会停止探测。
+探测返回 HTTP 500 或缺少退出码时仍尝试备用解释器。可恢复的发现失败按 `discoveryCooldownMs` 冷却，默认 30 秒。认证、授权、取消和预算耗尽会停止探测。
 `pod-relay.probe` 记录容器序号、解释器、是否可用、退出码或错误类别和安全错误码，省略命令、输出和原始错误。
 已启动的 helper 与业务请求不会被重放。
 
@@ -213,8 +221,9 @@ dispose 等待晚到的转发并停止它，等待子进程退出；清理失败
 
 ### Endpoint 与连通性
 
-Common 的 `Endpoint` 描述访问地址（scheme、host、port、secure），不继承 Service 或 DataSource，
-可选 id、description 和 workload 描述消费方声明；workload 携带消费方完整 Workload 声明（platform、location、namespace、container），用于定位访问与探测实例。
+TypeScript Common 的 `Endpoint` 以 scheme、host、port、secure 定义逻辑地址和 `id()`。
+`EndpointDeclaration` 将地址与消费方的 name、description 和 workload 关联，供调用方定位访问与探测实例。
+`DialEndpoint` 携带实际连接地址和可选的 TLS servername。
 Endpoint 不携带执行适配器、凭据或完整资源 URL。Service、DataSource 与独立资源都可提供 Endpoint；关系归消费方。
 Toolbox 的 `endpointFromUrl` 提取网络入口并剔除资源路径和签名，`validateEndpoint` 统一校验地址字段。
 

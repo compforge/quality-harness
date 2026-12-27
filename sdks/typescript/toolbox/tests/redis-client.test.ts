@@ -3,10 +3,10 @@ import { expect, test } from "bun:test";
 import { SocketClosedUnexpectedlyError } from "@redis/client";
 import { RedisAccess, RedisClient, RedisConnection, discoverRedisTopology,
   type RedisManagedConnection } from "../src/kv/redis";
-import type { TcpTransport } from "../src/transport";
+import type { TcpPath } from "../src/transport";
 
 const endpoint = { host: "redis.internal", port: 6379 };
-const transport = (name: string, connect: TcpTransport["connect"]): TcpTransport => ({ kind: "tcp", name, connect });
+const transport = (name: string, connect: TcpPath["connect"]): TcpPath => ({ kind: "tcp", name, connect });
 function connection(host = endpoint.host): RedisManagedConnection {
   let closed = false;
   return { endpoint: { host, port: 6379 }, get isReady() { return !closed; }, close() { closed = true; },

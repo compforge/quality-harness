@@ -1,4 +1,4 @@
-export { clientKey, ClientManager, EnvironmentContext, type Client, type ClientProvider, type DataSource, type ServiceDataSource } from "@compforge/harness-common";
+export { clientKey, ClientManager, EnvironmentContext, type Client, type ClientFactory, type ClientKey, type ClientProvider, type DataSource, type ServiceDataSource } from "@compforge/harness-common";
 export { ToolboxError, KubernetesError, type ErrorKind } from "./errors";
 
 export interface ClientLifecycle {

@@ -1,3 +1,4 @@
+import { endpointFromUrl } from "../network/endpoint";
 import { HttpRequestTrace } from "../http/diagnostics";
 import {
   S3Client as AwsS3Client, HeadBucketCommand, HeadObjectCommand, ListBucketsCommand,
@@ -67,8 +68,7 @@ export class S3Client implements Client {
       onRoute: this.lifecycle.onRoute,
       open: async (path, attempt) => {
         if (path.kind !== "tcp") throw new Error("S3 requires a TCP transport");
-        const connection = await path.connect({ host: url.hostname,
-          port: Number(url.port || (url.protocol === "https:" ? 443 : 80)) }, attempt);
+        const connection = await path.connect(endpointFromUrl(url), attempt);
         return { connection, transport: path.name };
       },
       close: () => {},

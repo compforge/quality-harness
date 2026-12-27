@@ -1,6 +1,6 @@
 # Harness Common for TypeScript
 
-Execution-neutral service topology, client lifecycle, environment context and datasource contracts, shared by harnesses and toolbox clients.
+Common defines software models such as Repository and Component alongside infrastructure access and execution contracts. Repository analysis, code graphs and code review tools can use the models independently of Toolbox.
 No database drivers, Kubernetes adapters, Doctor concepts or business configuration live here.
 
 ```typescript
@@ -19,8 +19,11 @@ A `LogDataSource<Target>` supplies a `LogClient<Target>`. Each capture streams r
 consumer and returns a final coverage status. The backend defines its target type. Missing timestamps
 remain unknown. See the [Toolbox log example](../toolbox/README.md#log-sources).
 
-A ClientProvider clientKey identifies the complete configuration and access policy. Equal keys share client
-initialization, not query results. Use clientKey to hash configuration without exposing credentials.
+`Identity.id()` identifies a domain object. For a data source this means the resolved data and access scope.
+`ClientKey.clientKey` identifies interchangeable runtime instances within one manager. Two pools for the same
+database may have different size limits and require different keys. Use `clientKey()` to hash configuration.
+`ClientProvider` combines `ClientKey` and `ClientFactory`. Only `get` requires a key. Both protocol clients
+and transports implement `Lifecycle`. A client can borrow a shared transport while owning its own session.
 ServiceDataSource associates a shared Service (or a consumer extension) with a source without changing its key.
 DataSource extends ClientProvider with data-access semantics; accessible concrete environments implement
 ClientProvider directly. Both use the same manager. EnvironmentContext binds an Environment (or a consumer
@@ -217,21 +220,15 @@ usage protection and reclamation belong to consumers. See [the shared contract](
 
 ## Endpoint
 
-`Endpoint` describes a network access address: optional lowercase `scheme`, `host`, explicit
-`port`, and optional `secure`. It is independent of the Service, DataSource or resource behind
-that address. IPv6 hosts are unbracketed. Credentials, paths, query parameters, execution
-adapters and timeouts are not part of this contract.
+`Endpoint` identifies the logical target by scheme, host, port and encryption requirement.
+`endpointId()` normalizes DNS names and IPv6 literals. Use unbracketed IPv6 addresses.
+Keep credentials, paths and query parameters in protocol configuration.
+`EndpointDeclaration` associates an endpoint with an optional local name, description and workload.
+`DialEndpoint` describes the actual host and port after mapping, with an optional TLS server name.
+A temporary forwarded port leaves the original endpoint identity intact.
 
-Optional `id` and `description` identify and describe the dependency within its consumer.
-Optional `workload` carries the complete consumer `Workload` declaration from which the address
-is accessed and probed, including platform, location, namespace and container. Consumers resolve
-instances directly from this declaration without looking up a name in a Service catalog. A declaration
-does not discover instances or grant access. Protocol probing can consume the address fields alone.
-
-`secure: true` requires encrypted transport; the protocol determines whether it uses direct
-TLS or protocol-specific negotiation. Omission makes no encryption requirement. HTTPS/WSS/TLS
-endpoints require `secure: true`. This declaration does not assert connectivity, trust-policy
-approval or authorization. Toolbox owns URL projection, validation and network probing.
+Toolbox supplies protocol defaults, URL projection, validation and connectivity probes.
+See the [access model](../../../docs/access.md).
 
 ## System Graph
 

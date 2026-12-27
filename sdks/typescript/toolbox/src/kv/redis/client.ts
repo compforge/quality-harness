@@ -1,19 +1,15 @@
+import type { NetworkAddress, DialEndpoint } from "@compforge/harness-common";
 import { raceSignal } from "race-signal";
 import type { Client } from "../../client";
 import type { ClientLifecycle } from "../../datasource";
-import { Transport, isConnectionNetworkError, type TcpTransport } from "../../transport";
+import { redisEndpoint } from "../../network/endpoint";
+import { ManagedTcpTransport, Transport, isConnectionNetworkError, type TcpPath } from "../../transport";
 import { TimeoutError } from "../../errors";
 import { discoverRedisTopology, type RedisTopologyConfig, type RedisTopology } from "./topology";
 import { createClient, SocketClosedUnexpectedlyError, ConnectionTimeoutError, type RedisClientType } from "@redis/client";
 
-export interface RedisEndpoint {
-  host: string;
-  port: number;
-}
-
-export interface RedisMappedEndpoint extends RedisEndpoint {
-  servername?: string;
-}
+export type RedisEndpoint = NetworkAddress;
+export type RedisMappedEndpoint = DialEndpoint;
 
 export interface RedisCredentials {
   username?: string;
@@ -219,12 +215,12 @@ export class RedisAccess implements RedisAccessApi {
   #closing?: Promise<void>;
 
   constructor(
-    transports: Transport | TcpTransport | readonly TcpTransport[],
+    transports: Transport | TcpPath | readonly TcpPath[],
     private readonly baseConfig: Omit<RedisConnectionConfig, "database">,
     private readonly connectionFactory: RedisConnectionFactory = RedisConnection.connect,
     private readonly lifecycle: ClientLifecycle = {},
   ) {
-    this.#transport = transports instanceof Transport ? transports : new Transport(Array.isArray(transports) ? transports : [transports as TcpTransport]);
+    this.#transport = transports instanceof Transport ? transports : new Transport(Array.isArray(transports) ? transports : [transports as TcpPath]);
     for (const value of [baseConfig.timeoutMs, baseConfig.connectTimeoutMs ?? baseConfig.timeoutMs,
       baseConfig.acquireTimeoutMs ?? (baseConfig.connectTimeoutMs ?? baseConfig.timeoutMs)]) {
       if (!Number.isFinite(value) || value <= 0) throw new Error("Redis timeouts must be positive milliseconds");
@@ -259,12 +255,11 @@ export class RedisAccess implements RedisAccessApi {
       acquireTimeoutMs: this.baseConfig.acquireTimeoutMs, onRoute: this.lifecycle.onRoute,
       open: async (transport, attempt) => {
         if (transport.kind !== "tcp") throw new Error("Redis requires a TCP transport");
-        const mapped = await transport.connect(endpoint, attempt);
-        const effective = mapped.host === endpoint.host && mapped.port === endpoint.port ? "direct" : transport.name;
-        attempt.mapped?.(effective);
-        const connection = await this.connectionFactory(endpoint, mapped, { ...this.baseConfig, ...credentials, database,
-          connectTimeoutMs: attempt.remainingMs(), signal: this.#signal, connectSignal: attempt.signal });
-        return { connection, transport: effective };
+        const target = redisEndpoint(endpoint.host, endpoint.port, this.baseConfig.useSsl);
+        return ManagedTcpTransport.open(transport, target, attempt, mapped => this.connectionFactory(endpoint, mapped, {
+          ...this.baseConfig, ...credentials, database,
+          connectTimeoutMs: attempt.remainingMs(), signal: this.#signal, connectSignal: attempt.signal,
+        }));
       },
       close: connection => connection.close(),
       retryReason: error => {

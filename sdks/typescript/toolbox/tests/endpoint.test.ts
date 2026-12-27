@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Endpoint } from "@compforge/harness-common";
-import { endpointFromUrl, validateEndpoint } from "../src/network/endpoint";
+import { endpointFromUrl, validateEndpoint, mysqlEndpoint, redisEndpoint } from "../src/network/endpoint";
 
 for (const [url, expected] of [
   ["http://store.demo/path", { scheme: "http", host: "store.demo", port: 80, secure: false }],
@@ -11,15 +11,15 @@ for (const [url, expected] of [
   ["ws://stream.example", { scheme: "ws", host: "stream.example", port: 80, secure: false }],
   ["ftp://files.example:21", { scheme: "ftp", host: "files.example", port: 21, secure: false }],
   ["tls://store.demo:9443", { scheme: "tls", host: "store.demo", port: 9443, secure: true }],
-  ["mysql://db.demo:3306/database", { scheme: "mysql", host: "db.demo", port: 3306 }],
+  ["mysql://db.demo:3306/database", { scheme: "mysql", host: "db.demo", port: 3306, secure: false }],
 ] as const) {
-  test(`network projection of ${url}`, () => expect(endpointFromUrl(url)).toEqual(expected));
+  test(`network projection of ${url}`, () => expect(endpointFromUrl(url)).toMatchObject(expected));
 }
 
 test("URL projection drops credentials and resource identity without mutating the URL", () => {
   const url = new URL("https://user:password@bucket.example/object?signature=secret#fragment");
   const before = url.href;
-  expect(endpointFromUrl(url)).toEqual({ scheme: "https", host: "bucket.example", port: 443, secure: true });
+  expect(endpointFromUrl(url)).toMatchObject({ scheme: "https", host: "bucket.example", port: 443, secure: true });
   expect(url.href).toBe(before);
 });
 
@@ -53,3 +53,13 @@ for (const patch of [
     expect(() => validateEndpoint({ host: "host", port: 443, ...patch } as Endpoint)).toThrow();
   });
 }
+
+test("logical identity normalizes addresses and distinguishes protocol and encryption", () => {
+  const mysql = mysqlEndpoint("Db.Demo");
+  expect(mysql.id()).toBe(endpointFromUrl("mysql://reader:secret@db.demo:3306/other").id());
+  expect(mysql.id()).not.toContain("secret");
+  expect(mysql.id()).not.toBe(mysqlEndpoint("db.demo", 3306, true).id());
+  expect(mysql.id()).not.toBe(redisEndpoint("db.demo", 3306).id());
+  expect(redisEndpoint("::1").id()).toBe(redisEndpoint("0:0:0:0:0:0:0:1").id());
+  expect(Object.isFrozen(mysql)).toBe(true);
+});

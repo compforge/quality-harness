@@ -4,11 +4,11 @@ import { Agent as HttpsAgent } from "node:https";
 import { isIP } from "node:net";
 import { checkServerIdentity } from "node:tls";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
-import type { Endpoint } from "../transport";
+import type { DialEndpoint } from "@compforge/harness-common";
 import type { HttpTarget, HttpLimits } from "./types";
 
 /** @rule Routing changes the dial address, never the HTTP Host or certificate identity. */
-export function httpHandler(target: HttpTarget, route: Endpoint, limits: Omit<HttpLimits, "maxResponseBytes">) {
+export function httpHandler(target: HttpTarget, route: DialEndpoint, limits: Omit<HttpLimits, "maxResponseBytes">) {
   const endpoint = new URL(target.endpoint);
   const hostname = endpoint.hostname.replace(/^\[|\]$/g, "");
   const mapped = route.host !== hostname || route.port !== Number(endpoint.port || (endpoint.protocol === "https:" ? 443 : 80));

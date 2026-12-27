@@ -1,4 +1,1 @@
-export interface KubernetesEndpoint {
-  host: string;
-  port: number;
-}
+export type { NetworkAddress as KubernetesEndpoint } from "@compforge/harness-common";

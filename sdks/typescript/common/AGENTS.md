@@ -3,7 +3,7 @@
 ## 项目定位与边界
 
 `@compforge/harness-common` 按三个职责提供中立契约：描述被观察对象、获取事实、执行与解释证据。
-Service 的身份、运行拓扑和离线知识属于对象描述；ClientProvider / ClientManager 属于访问生命周期；
+Repository、Component、Service 的身份、运行拓扑和离线知识属于对象描述。Client 与 Transport 通过 Lifecycle 接入 ClientManager。
 ExperimentRun / Execution / OperationRun / Outcome 属于执行事实。
 业务能力和诊断协议归消费方，具体协议、Transport 与平台适配归 toolbox；共同层不能反向依赖它们。
 Python 对应实现位于 `../../python/common`，各语言独立发布，保持已有公共行为语义一致。
@@ -17,8 +17,8 @@ src/
 │   ├── service.ts / environment.ts / host.ts
 │   └── workload.ts / resource.ts / knowledge.ts / graph.ts
 ├── access/       # 获取事实所需的访问契约和客户端生命周期
-│   ├── client.ts / client-provider.ts / client-manager.ts
-│   └── datasource.ts / endpoint.ts / file.ts / log.ts / context.ts
+│   ├── client.ts / client-key.ts / client-provider.ts / client-manager.ts
+│   └── datasource.ts / endpoint.ts / transport.ts / file.ts / log.ts / context.ts
 ├── execution.ts  # 执行事实骨架，领域拥有调度与判据
 ├── identity.ts   # 由具体模型定义范围的身份契约
 └── index.ts      # 唯一包级公共入口，目录调整不改变导出
@@ -27,7 +27,7 @@ src/
 ## 关键约定
 
 - common 仅依赖标准库，不能反向依赖 toolbox、Doctor 或领域 Harness。
-- Service 关联不改变 DataSource 身份；根执行持有回收权，消费者只借用客户端。
+- Service 关联不改变 DataSource 身份。Identity 标识领域对象，ClientKey 标识可复用的运行时配置，详见[访问架构](../../../docs/access.md)。
 - 消费方扩展 Service 和 Environment，不复制其身份模型；静态声明不执行发现，也不证明目标存在。
 - 保持 Node ESM 发布产物可用；使用 `make lint`、`make test` 验证，版本独立维护。
 

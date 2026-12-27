@@ -2,12 +2,13 @@ import { raceSignal } from "race-signal";
 import type { Client } from "../../client";
 import { ConcurrencyPool } from "../../concurrency";
 import { ToolboxError } from "../../errors";
-import type { Connection, ConnectionOptions, RowDataPacket } from "mysql2/promise";
+import type { Connection, RowDataPacket } from "mysql2/promise";
 import type { Database, DatabaseTarget, DatabaseRow, DatabaseQueryLimits, DatabaseQueryResult, SqlStatement } from "./types";
 import { connectMysql, destroyMysqlConnection } from "./connection";
 import { queryReadonlySession, validateQueryLimits } from "./readonly";
 import type { ClientLifecycle } from "../../datasource";
-import { isConnectionNetworkError, Transport, type PodPythonTransport, type TransportPath } from "../../transport";
+import { mysqlEndpoint } from "../../network/endpoint";
+import { ManagedTcpTransport, isConnectionNetworkError, Transport, type PodPythonTransport, type TransportPath } from "../../transport";
 import { queryMysqlViaPod, queryMysqlViaPodBatch } from "./pod";
 
 export interface MysqlDatabaseOptions extends ClientLifecycle {
@@ -17,7 +18,7 @@ export interface MysqlDatabaseOptions extends ClientLifecycle {
   acquireTimeoutMs?: number;
   queryTimeoutMs: number;
 }
-type ConnectionFactory = (options: ConnectionOptions, signal?: AbortSignal) => Promise<Connection>;
+type ConnectionFactory = typeof connectMysql;
 type Session = { kind: "tcp"; connection: Connection } | { kind: "python"; transport: PodPythonTransport };
 
 function mysqlOperationError(error: unknown, phase: "connect" | "query"): unknown {
@@ -127,14 +128,14 @@ export class MysqlDatabase implements Database {
       open: async (transport, attempt) => {
         if (transport.kind === "python") return { connection: { kind: "python", transport }, transport: transport.name };
         try {
-          const endpoint = await transport.connect(target, attempt);
-          const effective = endpoint.host === target.host && endpoint.port === target.port ? "direct" : transport.name;
-          attempt.mapped?.(effective);
-          const connection = await this.connect({
-            host: endpoint.host, port: endpoint.port, user: target.user, password: target.password, database: target.database,
-            connectTimeout: attempt.remainingMs(), dateStrings: true, supportBigNumbers: true, bigNumberStrings: true,
-          }, attempt.signal);
-          return { connection: { kind: "tcp", connection }, transport: effective };
+          const address = mysqlEndpoint(target.host, target.port);
+          return await ManagedTcpTransport.open(transport, address, attempt, async (endpoint, feedback): Promise<Session> => {
+            const connection = await this.connect({
+              host: endpoint.host, port: endpoint.port, user: target.user, password: target.password, database: target.database,
+              connectTimeout: attempt.remainingMs(), dateStrings: true, supportBigNumbers: true, bigNumberStrings: true,
+            }, attempt.signal, feedback);
+            return { kind: "tcp", connection };
+          });
         } catch (error) { throw mysqlOperationError(error, "connect"); }
       },
       close: session => { if (session.kind === "tcp") destroyMysqlConnection(session.connection); },
