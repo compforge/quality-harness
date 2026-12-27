@@ -86,8 +86,9 @@ export class PodRelayTransport extends ManagedTcpTransport {
     this.#access ??= await this.#acquire?.();
     this.#check();
   }
-  #exec(...args: Parameters<Executor["exec"]>) {
-    return this.#access ? this.#access.exec(this.options.namespace, ...args) : this.#executor!.exec(...args);
+  #exec(target: ExecTarget, command: string[], options: Parameters<RelayAccess["exec"]>[3]) {
+    return this.#access ? this.#access.exec(this.options.namespace, target, command, options)
+      : this.#executor!.exec(target, command, options);
   }
   #check(): void { this.#signal.throwIfAborted(); if (this.#failure) throw this.#failure; }
   #onAbort = () => { this.#fail(new Error("Pod relay aborted")); };
@@ -187,7 +188,7 @@ export class PodRelayTransport extends ManagedTcpTransport {
       maxTargets: this.options.maxTargets, leaseMs: 30_000 };
     this.#execution = this.#exec(pod.target,
       [pod.executable, "-u", "-c", POD_RELAY_SCRIPT, JSON.stringify(config)], {
-        stdin: input, signal: this.#signal, timeoutMs: 2_147_483_647, collectStdout: false,
+        lifetime: "transport", stdin: input, signal: this.#signal, timeoutMs: 2_147_483_647, collectStdout: false,
         onStdout: chunk => {
           buffered += chunk;
           if (buffered.length > 65_536) { this.#fail(new Error("Pod relay control response exceeded limit")); return; }

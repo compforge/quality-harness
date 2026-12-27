@@ -208,3 +208,54 @@ test("factories borrow shared dependencies through their provider and close cons
   expect(order.slice(0, 2).sort()).toEqual(["db", "log"]);
   expect(order[2]).toBe("environment");
 });
+
+test("finalization stops pending acquisitions before closing ready consumers and their dependencies in order", async () => {
+  const manager = new ClientManager();
+  const order: string[] = [];
+  const started = gate();
+  const transport = await manager.get({
+    clientKey: "route",
+    createClient: (_, signal) => ({
+      signal, async initialize() {},
+      async dispose() { order.push("route"); },
+    }),
+  });
+  await manager.create({ createClient: (_, signal) => ({
+    async initialize() {},
+    async dispose() {
+      expect(signal.aborted).toBe(true);
+      expect(transport.signal.aborted).toBe(false);
+      order.push("consumer");
+    },
+  }) });
+  const pending = manager.create({ createClient: (_, signal) => ({
+    async initialize() {
+      started.release();
+      await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+      signal.throwIfAborted();
+    },
+    async dispose() {
+      expect(transport.signal.aborted).toBe(false);
+      order.push("rollback");
+    },
+  }) }).catch(error => error);
+  await started.promise;
+  const closing = manager.dispose();
+  expect(manager.signal.aborted).toBe(true);
+  expect(() => manager.get({ clientKey: "route", createClient: () => transport })).toThrow("disposed");
+  await closing;
+  expect(await pending).toBe(manager.signal.reason);
+  expect(order).toEqual(["rollback", "consumer", "route"]);
+  expect(transport.signal.aborted).toBe(true);
+});
+
+test("external cancellation reaches already initialized clients before disposal", async () => {
+  const cancel = new AbortController();
+  const manager = new ClientManager(cancel.signal);
+  const client = await manager.create({ createClient: (_, signal) => ({
+    signal, async initialize() {}, async dispose() {},
+  }) });
+  cancel.abort(new Error("interrupted"));
+  expect(client.signal.reason).toBe(cancel.signal.reason);
+  await manager.dispose();
+});

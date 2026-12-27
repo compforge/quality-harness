@@ -1,3 +1,4 @@
+import { traceAccess } from "@compforge/harness-common";
 import type { Socket } from "node:net";
 import type { TcpObservation } from "../../transport";
 import type { Duplex } from "node:stream";
@@ -5,7 +6,8 @@ import { createConnection, type ConnectionOptions } from "mysql2";
 import type { Connection } from "mysql2/promise";
 
 /** Keep the native handle available so cancellation can destroy an unfinished handshake. */
-export async function connectMysql(options: ConnectionOptions, signal?: AbortSignal, feedback?: TcpObservation): Promise<Connection> {
+export async function connectMysql(options: ConnectionOptions, signal?: AbortSignal, feedback?: TcpObservation,
+  onDisconnect?: () => void): Promise<Connection> {
   signal?.throwIfAborted();
   const native = createConnection(options);
   const connection = native.promise();
@@ -22,7 +24,17 @@ export async function connectMysql(options: ConnectionOptions, signal?: AbortSig
         reject(signal!.reason);
       };
       signal?.addEventListener("abort", abort, { once: true });
-      native.connect(error => error ? reject(error) : resolve());
+      native.connect(error => {
+        if (error) return reject(error);
+        // @spec mysql2 removes its handshake listener on success. Idle disconnects are connection events.
+        // @case id=mysql_idle_disconnect,desc=`An established socket closes between requests`,expect=`Evict this session without replaying SQL`
+        native.on("error", failure => {
+          onDisconnect?.();
+          const reason = failure.code === "PROTOCOL_CONNECTION_LOST" ? "connection_lost" : "driver_error";
+          void traceAccess("mysql.disconnect", { reason }, async () => {});
+        });
+        resolve();
+      });
       if (signal?.aborted) abort();
     });
     signal?.throwIfAborted();

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { createConnection, createServer, type Server } from "node:net";
 import { once } from "node:events";
 import { withAccessTracer, type AccessResult } from "@compforge/harness-common";
@@ -6,6 +6,8 @@ import { KubernetesError, kubernetesHttpError } from "../src/errors";
 import { ClientManager } from "../src/client-manager";
 import { PodRelayTransport, type PodRelayOptions } from "../src/transport";
 import { runArgv, type Executor, type ExecResult } from "../src/kubernetes/executor";
+import { KubernetesAccess } from "../src/kubernetes/access";
+import * as forwards from "../src/kubernetes/port-forward";
 import type { StartPortForward } from "../src/kubernetes/port-forward";
 import { POD_RELAY_SCRIPT } from "../src/transport/pod-relay-script";
 
@@ -295,4 +297,51 @@ test("concurrent callers share one new discovery after a failed probe cools down
     expect(f.relay.state).toBe("ready");
   } finally { await f.relay.dispose(); }
   expect(f.relay.state).toBe("disposed");
+});
+
+test("cancellation stops ordinary exec but keeps a relay session and its forward alive until release", async () => {
+  const cancel = new AbortController();
+  const root = new ClientManager(cancel.signal);
+  const f = fixture();
+  let session: AbortSignal | undefined;
+  let tunnel: AbortSignal | undefined;
+  const start = spyOn(forwards, "startPortForward").mockImplementation(args => {
+    tunnel = args.signal;
+    return f.startForward(args);
+  });
+  const executor: Executor = {
+    run: f.executor.run,
+    exec: async (target, command, opts) => {
+      if (command[0] === "ordinary") {
+        await once(opts!.signal!, "abort");
+        return ok("cancelled");
+      }
+      if (command.includes(POD_RELAY_SCRIPT)) session = opts?.signal;
+      return f.executor.exec(target, command, opts);
+    },
+  };
+  const env = { clientKey: "cluster", createClient: (_: unknown, signal: AbortSignal) => {
+    const access = new KubernetesAccess({ namespace: "test" }, signal, executor);
+    spyOn(access, "list").mockImplementation(async () => JSON.parse((await executor.run(["get", "pods"])).stdout));
+    return access;
+  } };
+  try {
+    const access = await root.get(env);
+    const relay = await root.get(PodRelayTransport.provider(env, options));
+    await relay.connect({ host: "127.0.0.1", port: 8099 });
+    const ordinary = access.exec("test", { pod: "helper" }, ["ordinary"]);
+    await Promise.resolve();
+    cancel.abort(new Error("caller stopped"));
+    expect((await ordinary).stdout).toBe("cancelled");
+    expect(session?.aborted).toBe(false);
+    expect(tunnel?.aborted).toBe(false);
+    await relay.dispose();
+    expect(session?.aborted).toBe(true);
+    expect(tunnel?.aborted).toBe(true);
+    expect(f.stats().stops).toBe(1);
+  } finally {
+    start.mockRestore();
+    await root.dispose();
+    await f.relay.dispose();
+  }
 });

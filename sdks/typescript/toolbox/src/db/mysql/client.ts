@@ -91,9 +91,10 @@ export class MysqlDatabase implements Database {
     const key = [target.host, target.port, target.database, target.user, target.password].join("\0");
     let pending = this.#connections.get(key);
     if (!pending) {
-      pending = this.#open(target);
+      const evict = () => { if (this.#connections.get(key) === pending) this.#connections.delete(key); };
+      pending = this.#open(target, evict);
       this.#connections.set(key, pending);
-      void pending.catch(() => { if (this.#connections.get(key) === pending) this.#connections.delete(key); });
+      void pending.catch(evict);
     }
     return pending;
   }
@@ -122,7 +123,7 @@ export class MysqlDatabase implements Database {
     });
   }
 
-  #open(target: DatabaseTarget): Promise<Session> {
+  #open(target: DatabaseTarget, onDisconnect?: () => void): Promise<Session> {
     return this.#transport.acquire<Session>({
       name: "MySQL connection", ...this.options,
       open: async (transport, attempt) => {
@@ -133,7 +134,7 @@ export class MysqlDatabase implements Database {
             const connection = await this.connect({
               host: endpoint.host, port: endpoint.port, user: target.user, password: target.password, database: target.database,
               connectTimeout: attempt.remainingMs(), dateStrings: true, supportBigNumbers: true, bigNumberStrings: true,
-            }, attempt.signal, feedback);
+            }, attempt.signal, feedback, onDisconnect);
             return { kind: "tcp", connection };
           });
         } catch (error) { throw mysqlOperationError(error, "connect"); }

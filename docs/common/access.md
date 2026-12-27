@@ -142,6 +142,13 @@ Common 统一计算 Endpoint 身份。构造时规范化协议名、DNS 名和�
 
 ## 一次访问的生命周期
 
+TypeScript 调用方通过 `ClientManager.get` 借用共享实例，或通过 `create` 申请独立实例。
+需要取消整个执行时，触发构造 Manager 时传入的 `AbortSignal`。单次操作使用自己的取消信号。
+根执行在 `finally` 中等待 `manager.dispose()`。共享依赖的关闭顺序由 Manager 维护。
+
+正常收尾时，Manager 立即拒绝新申请并通知未完成的初始化回滚。已就绪实例的工厂信号在轮到该实例
+释放时才取消，让依赖在消费方清理期间保持可用。外部取消则立即传递给所有实例，仍需执行收尾。
+
 1. 根执行创建 ClientManager。各阶段通过受限视图借用访问能力，调用前分别校验各自的权限。
 2. Provider 提供复用键并构造实例。构造阶段不访问网络。Client 初始化时按需获取 Transport，
    Transport 再按需获取环境访问实例。并发调用共享同一键的初始化，依赖必须无环。
