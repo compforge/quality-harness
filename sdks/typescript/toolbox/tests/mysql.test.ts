@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { createConnection, type Connection } from "mysql2/promise";
-import { createServer } from "node:net";
+import { createServer, type Server, type Socket } from "node:net";
+import { createServer as mysqlServer } from "mysql2";
+import { once } from "node:events";
+import { connectMysql } from "../src/db/mysql/connection";
 import { ToolboxError } from "../src/errors";
 import { MysqlDatabase, type DatabaseTarget } from "../src/db/mysql";
 import { DirectTransport, PodPythonTransport, PortForwardTransport } from "../src/transport";
@@ -227,4 +230,43 @@ test.each(["query", "queryBatch", "queryReadonly"] as const)("%s disconnect repo
     expect(fallback).toBe(0);
     expect(destroyed).toBeGreaterThan(0);
   } finally { await db.close(); }
+});
+
+test("an idle mysql2 disconnect evicts only the lost session and reconnects on the next request", async () => {
+  const peers: Socket[] = [];
+  const server = mysqlServer(peer => {
+    peer.on("error", () => {});
+    peers.push((peer as unknown as { stream: Socket }).stream);
+    peer.serverHandshake({ protocolVersion: 10, serverVersion: "8.0.0", connectionId: peers.length,
+      statusFlags: 2, characterSet: 45, capabilityFlags: 0xf7ff });
+  });
+  const listener = (server as unknown as { _server: Server })._server;
+  listener.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const address = listener.address();
+  if (!address || typeof address === "string") throw new Error("missing test port");
+  const first = { ...target, host: "127.0.0.1", port: address.port };
+  const other = { ...first, database: "other" };
+  const sockets: Socket[] = [];
+  const db = new MysqlDatabase([new DirectTransport()], { ...options, connectTimeoutMs: 2000 }, async (...args) => {
+    const connection = await connectMysql(...args);
+    sockets.push((connection as unknown as { connection: { stream: Socket } }).connection.stream);
+    return connection;
+  });
+  try {
+    await db.initialize(first);
+    await db.initialize(other);
+    const closed = once(sockets[0]!, "close");
+    peers[0]!.end();
+    await closed;
+    expect(peers).toHaveLength(2);
+    await db.initialize(other);
+    expect(peers).toHaveLength(2);
+    await db.initialize(first);
+    expect(peers).toHaveLength(3);
+  } finally {
+    await db.close();
+    for (const peer of peers) peer.destroy();
+    listener.close();
+  }
 });

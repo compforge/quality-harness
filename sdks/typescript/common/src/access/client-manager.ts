@@ -4,6 +4,7 @@ import { traceAccess } from "./tracing.js";
 
 interface Entry {
   id: number;
+  controller: AbortController;
   pending: Promise<Lifecycle>;
   ready: boolean;
 }
@@ -17,13 +18,13 @@ export class ClientManager {
   readonly signal: AbortSignal;
   readonly #clients = new Map<string | symbol, Entry>();
   #sequence = 0;
-  readonly #ready: { id: number; client: Lifecycle }[] = [];
+  readonly #ready: { id: number; controller: AbortController; client: Lifecycle }[] = [];
   readonly #unclean = new Set<string | symbol>();
   readonly #cleanupErrors: unknown[] = [];
   #disposal?: Promise<void>;
 
-  constructor(signal?: AbortSignal) {
-    this.signal = signal ? AbortSignal.any([signal, this.#controller.signal]) : this.#controller.signal;
+  constructor(private readonly parent?: AbortSignal) {
+    this.signal = parent ? AbortSignal.any([parent, this.#controller.signal]) : this.#controller.signal;
   }
 
   get<C extends Lifecycle>(provider: ClientProvider<C>): Promise<C> {
@@ -47,18 +48,21 @@ export class ClientManager {
         () => existing.pending as Promise<C>, this.signal);
     }
     const id = ++this.#sequence;
+    const controller = new AbortController();
+    const signal = this.parent ? AbortSignal.any([this.parent, controller.signal]) : controller.signal;
     // Publish before construction so concurrent callers never dispatch a second provider.
     const pending = traceAccess("client.initialize", { clientId: id, shared: typeof key === "string" },
       () => Promise.resolve().then(async () => {
         this.signal.throwIfAborted();
-        const client = provider.createClient(this, this.signal);
+        const client = provider.createClient(this, signal);
         try {
           await client.initialize();
           this.signal.throwIfAborted();
           entry.ready = true;
-          this.#ready.push({ id, client });
+          this.#ready.push({ id, controller, client });
           return client;
         } catch (error) {
+          controller.abort(error);
           try { await traceAccess("client.dispose", { clientId: id, rollback: true }, () => client.dispose()); }
           catch (cleanup) {
             this.#unclean.add(key);
@@ -68,7 +72,7 @@ export class ClientManager {
           throw error;
         }
       }), this.signal);
-    const entry: Entry = { id, pending, ready: false };
+    const entry: Entry = { id, controller, pending, ready: false };
     this.#clients.set(key, entry);
     void pending.catch(() => {
       if (!this.#unclean.has(key) && this.#clients.get(key) === entry) this.#clients.delete(key);
@@ -78,12 +82,18 @@ export class ClientManager {
 
   dispose(): Promise<void> {
     return this.#disposal ??= (async () => {
+      // @spec Stop admission and unfinished initialization first. A ready dependency must outlive its consumers.
+      // @see {@link repo://docs/common/access.md}
       this.#controller.abort(new Error("Client manager disposed"));
+      for (const entry of this.#clients.values()) {
+        if (!entry.ready) entry.controller.abort(this.signal.reason);
+      }
       await Promise.allSettled(Array.from(this.#clients.values(), entry => entry.pending));
       this.#clients.clear();
       // Dependencies must be acquired before their consumers initialize, so reverse readiness is safe.
       const errors = [...this.#cleanupErrors];
-      for (const { id, client } of this.#ready.splice(0).reverse()) {
+      for (const { id, controller, client } of this.#ready.splice(0).reverse()) {
+        controller.abort(this.signal.reason);
         try { await traceAccess("client.dispose", { clientId: id, rollback: false }, () => client.dispose()); }
         catch (error) { errors.push(error); }
       }

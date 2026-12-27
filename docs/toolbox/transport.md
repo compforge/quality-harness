@@ -60,7 +60,11 @@ Pod 文件和日志使用环境的 exec、get、logs 等能力。MySQL、Redis�
 `ServicePortForwardTransport.provider(environment, namespace)` 复用环境按 namespace 持有的
 ServicePortForwarder。关闭借用者时保留共享隧道。`PodRelayTransport.provider(environment, options)`
 借用相同环境做 Pod 发现、exec 和指定 Pod 的端口转发。Relay 控制进程及其专用监听随 Relay 释放。
-独立构造的 Transport 仍自行管理通道。
+普通 exec 随操作取消。Relay 的长期 exec 和 Pod 转发只随所属 Transport 或 KubernetesAccess 释放，
+让协议客户端在隧道仍可用时关闭会话。独立构造的 Transport 仍自行管理通道。
+
+MySQL 握手成功后，Toolbox 持续监听连接错误。空闲连接丢失时移除对应缓存，下一次请求才重新建立会话。
+`mysql.disconnect` 只记录错误类别。执行中的 SQL 发生断连时向调用方返回错误，禁止自动重放。
 
 `clients.get(DirectTransport.provider(scope, cooldownMs))` 让同一根执行里的协议 Client 共享直连实例。
 明确的 TCP 建连失败按目标地址冷却，默认 30 秒。身份验证失败和握手超时不会使其他账号跳过这条路径。

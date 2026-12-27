@@ -19,6 +19,8 @@ export interface KubernetesAccessOptions extends KubernetesConnectionOptions {
   useCache?: boolean;
 }
 
+type ExecOptions = RunOptions & ({ lifetime?: "operation" } | { lifetime: "transport"; signal: AbortSignal });
+
 /** Owns cluster transports; protocol callers borrow this client without closing it. */
 export class KubernetesAccess implements Client {
   readonly #controller = new AbortController();
@@ -137,16 +139,22 @@ export class KubernetesAccess implements Client {
       signal ? AbortSignal.any([this.signal, signal]) : this.signal));
   }
 
-  exec(namespace: string, target: ExecTarget, command: string[], options?: RunOptions) {
-    return this.#track(() => this.#injectedExecutor && namespace === this.kube.namespace
-      ? this.#injectedExecutor.exec(target, command, this.#options(options))
-      : (this.#exec ??= new KubernetesExecTransport(this.kube, this.signal, this.resourceLimits))
-        .exec(namespace, target, command, this.#options(options)));
+  // @spec A relay owns its live control stream and listener. Cancelling a request must not tear down either.
+  // @see {@link repo://docs/toolbox/transport.md}
+  exec(namespace: string, target: ExecTarget, command: string[], options?: ExecOptions) {
+    return this.#track(() => {
+      const request = options?.lifetime === "transport"
+        ? { ...options, signal: AbortSignal.any([this.#controller.signal, options.signal]) }
+        : this.#options(options);
+      if (this.#injectedExecutor && namespace === this.kube.namespace) return this.#injectedExecutor.exec(target, command, request);
+      this.#exec ??= new KubernetesExecTransport(this.kube, this.#controller.signal, this.resourceLimits);
+      return this.#exec.exec(namespace, target, command, request);
+    });
   }
   /** A relay owns its dedicated listener. It cannot share or invalidate a Service tunnel. */
   openPodForward(namespace: string, pod: string, remotePort: number, options: { signal: AbortSignal; timeoutMs: number }) {
     return this.#track(() => startPortForward({ ...this.kube, namespace, target: { kind: "pod", name: pod },
-      remotePort, timeoutMs: options.timeoutMs, signal: AbortSignal.any([this.signal, options.signal]) }));
+      remotePort, timeoutMs: options.timeoutMs, signal: AbortSignal.any([this.#controller.signal, options.signal]) }));
   }
 
   /** Namespace-scoped borrowers cannot close shared tunnels. */

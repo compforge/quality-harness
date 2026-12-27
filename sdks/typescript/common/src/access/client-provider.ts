@@ -4,6 +4,7 @@ import type { ClientManager } from "./client-manager.js";
 
 /** Construct without I/O. Initialization may borrow acyclic dependencies from the manager. */
 export interface ClientFactory<C extends Lifecycle> {
+  /** External cancellation reaches every client. During normal finalization ready clients stop in reverse readiness order. */
   createClient(clients: Pick<ClientManager, "get">, signal: AbortSignal): C;
 }
 
