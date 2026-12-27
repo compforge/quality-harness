@@ -1,4 +1,5 @@
 import { clientKey, traceAccess, type ClientProvider } from "@compforge/harness-common";
+import { KubernetesError, TimeoutError } from "../errors";
 import type { KubernetesAccess } from "../kubernetes/access";
 
 import { KubectlExecutor, type Executor, type ExecTarget, type KubectlOptions } from "../kubernetes/executor";
@@ -108,25 +109,61 @@ export class PodRelayTransport extends Transport implements TcpTransport {
     if (!listed.ok) throw new Error("Cannot discover an existing Pod for relay");
     return (JSON.parse(listed.stdout) as { items: RawPod[] }).items;
   }
+  #probe(target: ExecTarget, candidate: number, executable: string, timeoutMs: number): Promise<boolean> {
+    return traceAccess("pod-relay.probe", { candidate, executable }, async attrs => {
+      try {
+        const probe = await this.#exec(target,
+          [executable, "-c", "import asyncio,sys; assert sys.version_info >= (3, 8); print('relay-ready')"],
+          { timeoutMs, signal: this.#signal });
+        if (attrs && probe.exitCode !== null) attrs.exitCode = probe.exitCode;
+        if (probe.timedOut) throw new TimeoutError("Pod relay probe timed out");
+        const eligible = probe.ok && probe.stdout.trim() === "relay-ready";
+        if (attrs) attrs.eligible = eligible;
+        return eligible;
+      } catch (error) {
+        this.#check();
+        if (attrs && error instanceof KubernetesError) attrs.kind = error.kind;
+        throw error;
+      }
+    }, this.#signal);
+  }
+  /**
+   * @spec Only readiness probes can move to another candidate. All probes share one startup budget.
+   * @case id=relay_probe_failure,desc=`One container rejects exec`,expect=`Another ready container starts the shared relay`
+   * @see {@link component://docs/toolbox.md}
+   */
   async #select(): Promise<RelayPod> {
+    const deadline = performance.now() + this.options.startupTimeoutMs;
     const pods = (await this.#candidates())
       .filter(pod => pod.status?.phase === "Running" && !pod.metadata?.deletionTimestamp)
       .sort((a, b) => (a.metadata?.name ?? "").localeCompare(b.metadata?.name ?? ""))
       .slice(0, this.options.maxCandidatePods);
+    let lastFailure: KubernetesError | undefined;
+    let candidate = 0;
     for (const pod of pods) {
       if (!pod.metadata?.name) continue;
       for (const container of pod.status?.containerStatuses ?? []) {
         if (!container.ready) continue;
         const target = { pod: pod.metadata.name, container: container.name };
+        candidate++;
         for (const executable of ["python3", "python"]) {
           this.#check();
-          const probe = await this.#exec(target,
-            [executable, "-c", "import asyncio,sys; assert sys.version_info >= (3, 8); print('relay-ready')"],
-            { timeoutMs: this.options.startupTimeoutMs, signal: this.#signal });
-          if (probe.ok && probe.stdout.trim() === "relay-ready") return { target, executable };
+          const timeoutMs = Math.floor(deadline - performance.now());
+          if (timeoutMs <= 0) throw new TimeoutError("Pod relay discovery timed out");
+          try {
+            const ready = await this.#probe(target, candidate, executable, timeoutMs);
+            if (ready) return { target, executable };
+          } catch (error) {
+            this.#check();
+            if (!(error instanceof KubernetesError) ||
+              !["connection_failed", "connection_lost", "resource_not_found", "invalid_response"].includes(error.kind)) throw error;
+            lastFailure = error;
+            if (error.kind !== "invalid_response") break;
+          }
         }
       }
     }
+    if (lastFailure) throw lastFailure;
     throw new Error("No eligible existing Pod can run the TCP relay");
   }
   async #start(): Promise<RelayPod> {

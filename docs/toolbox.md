@@ -199,6 +199,11 @@ Pod relay 按逻辑 host 和 port 复用映射。单个目标准备失败时，�
 TypeScript 的并发调用共享建连过程，单个等待者取消只结束自己的等待。`pod-relay.map` span
 按实际映射尝试记录耗时和状态，仅携带本次 relay 内的映射序号。控制通道失效会终止整个 relay。
 
+TypeScript 在启动 helper 前共用一个候选发现和探测时限。单个容器的 exec 连接失败或目标消失时继续尝试下一个容器，
+响应缺少退出码时仍尝试备用解释器。认证、授权、取消和预算耗尽会停止探测。
+`pod-relay.probe` 记录容器序号、解释器、是否可用、退出码或错误类别和安全错误码，省略命令、输出和原始错误。
+已启动的 helper 与业务请求不会被重放。
+
 ### 端口转发
 
 TypeScript ServicePortForwardTransport 共享同一 namespace 的发现结果与转发；一个 borrower 取消不影响其它 borrower。
