@@ -41,6 +41,12 @@ uv run e2e run ../../examples/api-test/cases.yaml \
 
 The target service must be running and expose the endpoints used by the cases. Results are written to a run directory under `runs/`, including `verdict.json`. Skipped cases and execution errors remain visible in the result.
 
+## Reuse the TypeScript packages
+
+Use [Common](sdks/typescript/common/README.md) on its own to identify repositories, components and services in a code graph or review tool. Add [Toolbox](sdks/typescript/toolbox/README.md) to query a database, discover Kubernetes workloads or collect logs. Both packages work independently of the domain SDKs.
+
+The domain SDKs choose what to run and how to assess the evidence. The [access model](docs/access.md) explains how callers can share a network route while keeping separate database sessions.
+
 ## License
 
 Licensed under the [MIT License](LICENSE). Third-party assets retain their own licenses; see [vendor notices](report-kit/vendor/README.md).

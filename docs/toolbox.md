@@ -4,68 +4,27 @@ Toolbox 提供可被测试、诊断和业务适配复用的协议 Client、Trans
 调用方选择目标、授权、执行时机、预算和判定标准；工具箱保留访问结果、失败原因与覆盖范围。
 中立生命周期契约归 common，具体协议和平台 I/O 归 toolbox，依赖方向为 toolbox → common → 标准库。
 
-关于 Endpoint 身份、Client 与 Transport 的职责划分及失败恢复，见[基础设施访问架构](access.md)。
-
 ## 客户端与生命周期
 
-TypeScript 平台工具箱位于 `sdks/typescript/toolbox`，独立发布为 `@compforge/harness-toolbox`；
-Python 位于 `sdks/python/toolbox`，独立分发为 `harness-toolbox`。
-它可供诊断宿主、业务适配与测试执行方复用，不要求调用方创建 Case 或依赖某个 Harness。
+[访问架构](access.md) 定义目标身份、实例复用和生命周期。接入 Toolbox 时，先根据语言选择包，再根据访问目标选择协议。
 
-- **Client**：拥有协议资源和操作，负责初始化与幂等销毁，包括初始化失败后的部分资源清理。
-- **ClientProvider**：通过 client_key / clientKey 标识客户端配置，以 create_client / createClient 构造 Client；构造阶段不执行外部访问。
-- **DataSource**：具有数据来源语义的 ClientProvider，例如数据库、日志和指标，不代表所有环境操作。
-  Python Protocol / TypeScript interface 声明契约，具体实现提供后端与访问配置；
-  `kind` 与身份的分工见下文 [DataSource、能力家族与后端 kind](#datasource能力家族与后端-kind)。
-  可选 `description` 用于说明来源用途与数据范围，供能力发现和报告展示；不得包含凭据，也不参与客户端复用身份。
-- **ClientManager**：在一次根执行中按 `clientKey` / `client_key` 复用初始化中的异步任务和成功的 Client。
-  初始化失败完成清理后允许重试；结束时取消并等待进行中的初始化，再按依赖顺序逆序销毁。
-  `get(provider)` 借用共享实例；`create(factory)` 每次创建可由 caller 提前销毁的实例，根结束时仍兜底回收。
-- **Transport**：选择和准备直连、端口转发、Pod relay 等有限的访问路径，拥有通道的创建、失效和关闭。
-  TypeScript Transport 实现 common 的生命周期契约，可以与协议 Client 使用同一个 Manager，无需 TransportManager。
+| SDK | 共享契约 | 协议和平台实现 | Provider 成员 |
+|---|---|---|---|
+| TypeScript | [@compforge/harness-common](../sdks/typescript/common/README.md) | [@compforge/harness-toolbox](../sdks/typescript/toolbox/README.md) | `clientKey`、`createClient` |
+| Python | [harness-common](../sdks/python/common) | [harness-toolbox](../sdks/python/toolbox) | `client_key`、`create_client` |
 
-TypeScript 的 `ClientProvider` 由 `ClientKey` 和 `ClientFactory` 组成。
-`get` 在构造前按键复用，`create` 只需要工厂。Client 和 Transport 都通过 `Lifecycle` 接入管理。
-
-TypeScript 协议 Client 接收已解析配置（或异步配置函数）和一个 Transport。
-配置语义归 provider，协议与握手归 Client，路径选择与准备归 Transport；`connection/acquire` 是内部算法。
-同一个 Transport 可供 OpenSearch、MySQL、Redis、S3 Client 复用。Client 只销毁自己的会话、池与在途请求，
-Transport 按需创建，直到根 Manager 结束才销毁。根取消先停止借用方等待，资源关闭仍按 Client → Transport 排序。
-
-调用方创建根 ClientManager，将 get/create 的受限视图传给嵌套或并发工作，并在根执行结束时统一 dispose。
-工厂依赖视图只提供 get；共享 Client 的借用者不能提前关闭它，需要独立寿命时使用 create。
-客户端复用键必须覆盖影响复用的协议、目标、Transport、配置与凭据。用 `client_key` / `clientKey` 生成摘要，
-避免凭据出现在可观察 key 中。
-共享容量和策略在一个根执行中保持一致，不能用同一个 key 请求相互冲突的策略。
-
-ClientProvider 是“可提供 Client 的对象”的共同契约；可访问的具体 Environment 和 DataSource 都实现它。
-ClientManager 接收它们：clients.get(environment) / clients.get(datasource)，并负责复用和释放。
-通用 Environment 只表达身份，不强迫没有访问实现的环境提供空客户端。构造时接收只含 get 的借用视图，初始化期间通过它取得
-依赖客户端；依赖图须无环，消费者不释放借用对象。TS 额外接收根 AbortSignal。
-初始化失败且清理成功后允许重试；清理失败则保留失败身份、禁止重建，并在根释放时报告错误。
-
-Client 是执行期稳定的协议操作入口；Transport 内部的 worker、隧道可以失效和替换。
-数据库认证、事务与 HTTP 连接池等协议会话仍归 Client / 原生库。这里没有跨协议的公共 Session。
-通道中断使本次请求失败并淘汰该通道，下一个独立请求才可以重连；已发送的业务操作不自动重放。
-最终 dispose / scope exit 后不允许重开，借用者不关闭共享通道。
+通过根执行的 `clients.get(provider)` 借用环境访问实例、数据库客户端或日志客户端。
+TypeScript 协议 Client 接收已解析配置或异步配置函数，以及一个 Transport。
+多个 Client 可以借用同一条路径，各自建立会话。路径接入示例见 [TypeScript 环境、通道与数据源](#typescript-环境通道与数据源)。
 
 ### DataSource 身份
 
-`Identity.id()` 标识已解析的数据源及其访问范围。具体 source 定义等价条件，Service 归属和
-`description` 不参与判断，id 中禁止包含明文凭据。
-`ClientManager.get` 只读取 `ClientProvider.clientKey`（Python 为 `client_key`）。在同一个 Manager 中，
-相同的键表示调用方可以共用同一个运行时实例。每个 Transport 也按自己的配置生成复用键。
-
-两种等价条件一致时，`id()` 可以直接返回客户端复用键。若某个 source 的身份只取决于目标和访问范围，
-连接池上限从 4 改到 16 时可以保留同一 id，但必须生成不同的客户端复用键。两组客户端仍可借用同一个
-配置相同的 Pod relay。
-消费方只在明确的一次执行范围内、对相同操作及参数复用结果；身份相同不自动缓存读取或授权另一项操作。
+具体数据源用 `id()` 表达目标与访问范围，用 Provider 的键表达运行时配置。
+凭据只进入配置摘要，`description` 仅用于展示。详见[身份和复用范围](access.md#身份和复用范围)。
 
 ### DataSource、能力家族与后端 kind
 
-DataSource 表达一个具体、可访问的数据源实例，绑定实际目标、认证、访问范围与容量配置。
-`id()` 标识 source 的访问等价范围，`clientKey` / `client_key` 决定客户端复用；`kind` 只标识
-具体后端实现。同 kind 不代表同实例、同身份、同访问权限或可复用检查结果。
+选择查询适配器时用 `kind` 区分后端。同一后端可以有多个独立的数据源和访问配置。
 
 | 概念 | 表达内容 | 示例 |
 |---|---|---|
@@ -105,18 +64,8 @@ Toolbox 的范围是通用基础设施访问与操作，包括数据库、OpenSe
 `harness_toolbox.environment` 适配逻辑环境的访问配置，`ServiceDataSource` 可关联 Service 与独立 DataSource；
 数据库执行入口是 DataSource/Client，逻辑服务解析不进入协议客户端。
 
-ClientManager 属于根执行，按实际访问配置、凭据与容量复用客户端并集中释放。环境名、服务名或
-Workload 名不能代替连接身份。EnvironmentContext 绑定本次环境、借用入口与预算，不自行创建或销毁连接。
-Python 的 Environment、EnvironmentContext、Service、Client、ClientProvider、DataSource、
-ClientManager、ServiceDataSource 与配置 key 归独立的 harness-common；具体协议客户端、Transport、
-地址解析、具体 KubernetesEnvironment 及其配置解析归 harness-toolbox。依赖方向为 toolbox → common → 标准库；LLM HTTP 客户端位于
-`harness_toolbox.llm`，通过 `harness-toolbox[llm]` 引入 httpx。toolbox 转导出中立生命周期符号。
-
-共享层按语言独立组织：Python 位于 `sdks/python/common`，TypeScript 位于
-`sdks/typescript/common`，分别发布 `harness-common` 与 `@compforge/harness-common`。
-TypeScript common 承载 Client、ClientProvider、DataSource、ClientManager、EnvironmentContext、ServiceDataSource
-与配置 key；Service 关联保留消费方的 Service 类型，不引入 Doctor 或平台专用定义。
-两种语言不要求功能覆盖完全相同；TypeScript toolbox 同样只转导出中立生命周期符号。
+访问环境与数据源的绑定见[运行目标](runtime.md#environmentcontext)。Python 的 LLM HTTP 客户端位于
+`harness_toolbox.llm`，通过 `harness-toolbox[llm]` 引入 httpx。
 
 Python 的 `ConnectionSource.addresses` 可声明 `AddressPolicy(environment, namespace, fallback_hosts)`；这是现有 Python 地址策略，
 不要求与 TypeScript 的配置入参和 Transport API 同形。
@@ -190,9 +139,8 @@ does not poll forever. A Node child-process regression verifies natural exit aft
 
 ### TypeScript 环境、通道与数据源
 
-`KubernetesEnvironment` 描述环境并提供 `KubernetesAccess`。`KubernetesAccess`、Transport 和协议 Client
-都通过 `initialize()` 和 `dispose()` 接入根 ClientManager 的生命周期管理。Manager 按依赖顺序初始化并逆序释放。
-Pod 文件和日志直接借用环境的 exec、get、logs 等能力。MySQL、Redis、HTTP 等协议客户端借用 Transport，负责建立协议会话。
+通过 [KubernetesEnvironment](runtime.md#environmentcontext) 借用 KubernetesAccess。
+Pod 文件和日志使用环境的 exec、get、logs 等能力。MySQL、Redis、HTTP 等客户端通过以下 Provider 选择访问路径。
 
 `ServicePortForwardTransport.provider(environment, namespace)` 复用环境按 namespace 持有的
 ServicePortForwarder。关闭借用者时保留共享隧道。`PodRelayTransport.provider(environment, options)`

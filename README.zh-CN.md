@@ -41,6 +41,12 @@ uv run e2e run ../../examples/api-test/cases.yaml \
 
 目标服务需要已启动，并提供用例使用的接口。结果写入 `runs/` 下的运行目录，其中包含 `verdict.json`。跳过的用例和执行错误会在结果中明确体现。
 
+## 复用 TypeScript 公共包
+
+开发代码图谱或评审工具时，可以单独用 [Common](sdks/typescript/common/README.md) 标识仓库、组件和服务。需要查询数据库、发现 Kubernetes 工作负载或采集日志时，再引入 [Toolbox](sdks/typescript/toolbox/README.md)。两个包都可以脱离领域 SDK 使用。
+
+领域 SDK 决定执行哪些操作、如何评估证据。多个调用方如何共享网络路径并各自维护数据库会话，见[访问架构](docs/access.md)。
+
 ## 许可证
 
 采用 [MIT License](LICENSE)。第三方资源保留各自的许可证，见 [vendor 声明](report-kit/vendor/README.md)。

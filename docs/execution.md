@@ -63,6 +63,16 @@ Python HTTP E2E 的 Service 在 `operations` 中声明具名 Operation、HTTP me
 用声明的 method 和路由构造请求，并在 OperationRun 中保留同一个 Operation 身份。
 可运行示例见 [API Case](../examples/api-test/README.md)。
 
+## 根执行与访问资源
+
+在 TypeScript 中，根执行创建一个 ClientManager，跨阶段传递借用视图。即使只采集一次已有运行的证据，
+也可以用同一方式组织资源，无需创建 Case。执行方先等子任务和环境清理结束，再在 `finally` 中等待
+`clients.dispose()`。这样清理阶段仍能借用访问能力。
+
+例如，数据库客户端依赖 Pod relay，Pod relay 依赖 KubernetesAccess。根执行收尾时先停止新借用，
+等在途初始化或回滚结束，再按就绪顺序逆序释放数据库客户端、中继和集群访问实例。
+单个借用方结束时保留共享依赖。复用条件和初始化失败的处理见[访问生命周期](access.md#一次访问的生命周期)。
+
 ## 环境与 Case 的两层生命周期
 
 Python 的 FixtureContext 在 EnvironmentContext 上增加 phase，供 prepare/cleanup 使用；

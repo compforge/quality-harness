@@ -51,12 +51,14 @@ Environment 是配置与身份声明，不持有连接；EnvironmentContext 绑�
 Python 使用单调时钟秒数 deadline / remaining_s；TypeScript 使用 performance.now() 的
 毫秒数 deadlineMs / remainingMs，不使用墙钟时间。TypeScript 的 EnvironmentContext<E> 保留
 common Environment 的具体扩展类型；Service<E> 引用同一环境，不为客户端访问重建环境模型。
-具体可访问环境实现 ClientProvider 的 client_key / create_client；DataSource 扩展同一契约。
-DataSource 和 Workload 的可选 `description` 为发现与展示补充用途、职责或数据范围；不参与客户端复用、
-Workload 身份或定位规则，也不表示目标已部署或可访问。说明只能包含可公开展示的元数据，不包含凭据。
-调用方直接 clients.get(environment) 或 clients.get(datasource)，共用初始化、复用和释放机制。
-通用 Environment 保留身份声明；具体 KubernetesEnvironment 及配置解析归 toolbox。
-不引入只有 init/dispose 的 EnvironmentClient 基类，也不为 HostEnvironment 虚构客户端。
+
+具体环境可以实现 ClientProvider，向执行方提供访问能力。Python 使用 `client_key` 和 `create_client`，
+TypeScript 使用 `clientKey` 和 `createClient`。DataSource 也实现该契约，另行声明数据来源、范围和后端类型。
+Workload 和 DataSource 的可选 `description` 只供发现与展示，须省略凭据。
+
+在 TypeScript 中，`clients.get(environment)` 通过 KubernetesEnvironment 取得 KubernetesAccess。
+Pod 日志源可以直接借用其日志 API。数据库客户端则可以借用端口转发或 Pod relay，二者都能借用同一个
+KubernetesAccess。仅描述部署位置的 Environment 无需实现 Provider。共享规则见[访问架构](access.md)。
 
 ## Workload
 
@@ -77,7 +79,7 @@ Service.workloads + Environment
 
 common 提供声明与实例契约，不执行解析。toolbox 的平台能力负责 I/O，消费工具组织选择、
 采样、预算和证据输出。声明与实例都不持有 Client 或 Transport，也不继承 DataSource；
-访问机制继续复用既有客户端生命周期。toolbox 的 Kubernetes client 提供解析入口；
+访问机制继续复用既有客户端生命周期。TypeScript Toolbox 通过 KubernetesAccess 解析实例。
 Python 的 Environment resources client 同时支持本机与 Host-native 后端。
 
 ### 定位是 Workload 的内部描述

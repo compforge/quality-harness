@@ -45,6 +45,9 @@ Service 与 Operation 也实现 Identity：Service 的图内 ID 使用服务名�
 这是环境内 catalog 的局部标识，完整 Service 身份仍包含 Component 与 Environment；环境范围由图或运行记录提供。
 Operation 必须声明 service_name（TypeScript：serviceName）；TypeScript 提供具体 Service / Operation 类以统一 id() 实现。
 
+访问系统时，目标身份和实例复用分别判断。例如，给同一数据库更换连接池上限，数据来源和访问范围可以保持不变，
+但新配置需要独立的连接池。TypeScript 的 Provider 用 `ClientKey` 表达实例复用条件，详见[身份和复用范围](access.md#身份和复用范围)。
+
 Python 与 TypeScript 共用关系与落盘契约，语言 API 保持各自习惯；消费方扩展业务能力。
 Service / Operation 的 ID 格式、名称转义、所有权校验和环境作用域见 [Graph 的身份范围](#scope-and-identity)。
 

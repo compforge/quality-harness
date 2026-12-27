@@ -5,7 +5,7 @@
 `@compforge/harness-common` 按三个职责提供中立契约：描述被观察对象、获取事实、执行与解释证据。
 Repository、Component、Service 的身份、运行拓扑和离线知识属于对象描述。Client 与 Transport 通过 Lifecycle 接入 ClientManager。
 ExperimentRun / Execution / OperationRun / Outcome 属于执行事实。
-业务能力和诊断协议归消费方，具体协议、Transport 与平台适配归 toolbox；共同层不能反向依赖它们。
+仓库工具可以只用 `system` 里的模型。新增访问能力时，将跨协议的 Endpoint、DialEndpoint、Transport 等契约放在 `access`，把 URL 解析、驱动、通道实现和平台适配放在 Toolbox。业务查询与诊断策略归消费方。
 Python 对应实现位于 `../../python/common`，各语言独立发布，保持已有公共行为语义一致。
 
 ## 代码地图与核心模块
