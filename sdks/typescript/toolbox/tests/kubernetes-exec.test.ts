@@ -113,3 +113,14 @@ test("explicit command deadlines support longer work than the default and flush 
     expect(result.ok).toBe(true); expect(output).toBe("\ufffd"); expect(result.stdout).toBe(output);
   } finally { await f.close(); }
 });
+
+test("a rejected executable reports a stable code without exposing server messages", async () => {
+  const f = await fixture(socket => frame(socket, 3, JSON.stringify({ status: "Failure", message: "private argv" })));
+  try {
+    await expect(f.client.exec("demo", { pod: "pod" }, ["probe"])).rejects.toMatchObject({
+      kind: "invalid_response", code: "EXEC_STATUS_NO_EXIT_CODE",
+      message: "Kubernetes exec demo/pod failed (invalid_response/EXEC_STATUS_NO_EXIT_CODE)",
+    });
+    expect(f.requests).toHaveLength(1);
+  } finally { await f.close(); }
+});

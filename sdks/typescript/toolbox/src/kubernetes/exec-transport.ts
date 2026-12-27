@@ -142,8 +142,8 @@ export class KubernetesExecTransport {
         if (deadline.aborted) { stderr += "\nExec deadline exceeded"; finish(null); }
         else finish(null, signal.reason instanceof Error ? signal.reason : new Error("Exec aborted"));
       };
-      const fail = (kind: "connection_failed" | "connection_lost" | "invalid_response" | "limit_exceeded", cause?: unknown) =>
-        finish(null, new KubernetesError(`Kubernetes exec ${namespace}/${target.pod} failed`, { kind, cause }));
+      const fail = (kind: "connection_failed" | "connection_lost" | "invalid_response" | "limit_exceeded", cause?: unknown, code?: string | number) =>
+        finish(null, new KubernetesError(`Kubernetes exec ${namespace}/${target.pod} failed (${kind}${code === undefined ? "" : `/${code}`})`, { kind, cause, code }));
       if (signal.aborted) { abort(); return; }
       signal.addEventListener("abort", abort, { once: true });
       const request: RequestOptions = { headers: {} };
@@ -169,8 +169,11 @@ export class KubernetesExecTransport {
             kind: failure.kind, code: status,
           }));
         });
-        socket.on("error", error => fail("connection_failed", error));
-        socket.on("close", () => { if (!settled) fail("connection_lost"); });
+        socket.on("error", error => {
+          const code = (error as NodeJS.ErrnoException).code;
+          fail("connection_failed", error, code && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : undefined);
+        });
+        socket.on("close", code => { if (!settled) fail("connection_lost", undefined, code); });
         socket.on("message", (data, binary) => {
           if (settled) return;
           try {
@@ -187,7 +190,13 @@ export class KubernetesExecTransport {
               const status = JSON.parse(payload.toString("utf8"));
               if (status.status === "Success") { finish(0); return; }
               const code = status.details?.causes?.find((cause: { reason?: string }) => cause.reason === "ExitCode")?.message;
-              if (status.status !== "Failure" || !/^\d+$/.test(code ?? "")) throw new Error("Exec status lacks exit code");
+              if (status.status !== "Failure" || !/^\d+$/.test(code ?? "")) {
+                if (status.status === "Failure" && Number.isInteger(status.code) && status.code >= 400 && status.code <= 599) {
+                  finish(null, kubernetesHttpError(status.code)); return;
+                }
+                // A runtime can reject an executable before a process exists. The Status message may contain argv.
+                fail("invalid_response", undefined, "EXEC_STATUS_NO_EXIT_CODE"); return;
+              }
               if (!Number.isSafeInteger(Number(code))) throw new Error("Invalid exit code");
               finish(Number(code)); return;
             }

@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { createConnection, createServer, type Server } from "node:net";
 import { once } from "node:events";
+import { withAccessTracer, type AccessResult } from "@compforge/harness-common";
+import { KubernetesError, kubernetesHttpError } from "../src/errors";
 import { ClientManager } from "../src/client-manager";
 import { PodRelayTransport, type PodRelayOptions } from "../src/transport";
 import { runArgv, type Executor, type ExecResult } from "../src/kubernetes/executor";
@@ -207,4 +209,56 @@ test("a managed relay uses its environment for discovery, exec and its own Pod l
     expect((await relay.connect({ host: "127.0.0.1", port: 8099 })).port).toBeGreaterThan(0);
   } finally { await root.dispose(); await f.relay.dispose(); }
   expect(f.stats()).toEqual({ discoveries: 1, probes: 1, launches: 1, forwards: 1, stops: 1 });
+});
+
+test("a candidate exec failure does not poison shared relay startup or expose its cause", async () => {
+  const f = fixture();
+  const spans: AccessResult[] = [];
+  const run = f.executor.run, exec = f.executor.exec;
+  f.executor.run = async args => {
+    const { items } = JSON.parse((await run(args)).stdout);
+    return ok(JSON.stringify({ items: [...items, { ...items[0], metadata: { name: "first" } }] }));
+  };
+  f.executor.exec = async (target, command, opts) => {
+    if (target.pod === "first") throw new KubernetesError("private details", { kind: "connection_lost", code: 1006 });
+    return exec(target, command, opts);
+  };
+  try {
+    await withAccessTracer({
+      startSpan: name => name === "pod-relay.probe" ? name : undefined,
+      endSpan: (_, result) => { spans.push(result); },
+    }, () => Promise.all(["a", "b"].map(host => f.relay.connect({ host, port: 1234 }))));
+    expect(spans).toMatchObject([
+      { status: "failed", errorCode: 1006, attributes: { kind: "connection_lost" } },
+      { status: "ok", attributes: { eligible: true, exitCode: 0 } },
+    ]);
+    expect(JSON.stringify(spans)).not.toContain("private details");
+    expect(f.stats().launches).toBe(1);
+  } finally { await f.relay.dispose(); }
+});
+
+test("an exec status without exit code permits the other interpreter", async () => {
+  const f = fixture();
+  const exec = f.executor.exec;
+  f.executor.exec = async (target, command, opts) => {
+    if (command[0] === "python3") throw new KubernetesError("missing", { kind: "invalid_response" });
+    return exec(target, ["python3", ...command.slice(1)], opts);
+  };
+  try {
+    await f.relay.connect({ host: "example", port: 80 });
+    expect(f.stats().launches).toBe(1);
+  } finally { await f.relay.dispose(); }
+});
+
+test("probe failures preserve permission, budget and terminal error details", async () => {
+  for (const error of [kubernetesHttpError(403), kubernetesHttpError(429), kubernetesHttpError(404),
+    new Error("unexpected")]) {
+    const f = fixture();
+    let probes = 0;
+    f.executor.exec = async () => { probes++; throw error; };
+    try {
+      await expect(f.relay.connect({ host: "example", port: 80 })).rejects.toBe(error);
+      expect(probes).toBe(1);
+    } finally { await f.relay.dispose(); }
+  }
 });
