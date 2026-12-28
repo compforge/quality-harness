@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Endpoint } from "@compforge/harness-common";
-import { endpointFromUrl, validateEndpoint, mysqlEndpoint, redisEndpoint } from "../src/network/endpoint";
+import { endpointFromUrl, validateEndpoint, mysqlEndpoint, NetworkEndpoint, redisEndpoint } from "../src/network/endpoint";
 
 for (const [url, expected] of [
   ["http://store.demo/path", { scheme: "http", host: "store.demo", port: 80, secure: false }],
@@ -46,6 +46,7 @@ for (const patch of [
   { host: "host:8080" }, { host: "bad host" }, { host: "host?token=secret" },
   { port: 0 }, { port: 65536 }, { port: 3.5 }, { port: NaN },
   { scheme: "HTTPS" }, { scheme: "https:" }, { scheme: "" },
+  { name: 1 }, { description: {} },
   { secure: "yes" }, { scheme: "https" }, { scheme: "https", secure: false },
   { scheme: "http", secure: true }, { scheme: "tls" }, { scheme: "tls", secure: false },
 ]) {
@@ -53,6 +54,19 @@ for (const patch of [
     expect(() => validateEndpoint({ host: "host", port: 443, ...patch } as Endpoint)).toThrow();
   });
 }
+
+test("endpoint labels survive construction and leave logical identity unchanged", () => {
+  const labels = { name: "archive", description: "Long-term storage" };
+  const url = endpointFromUrl("https://user:secret@store.demo/objects?signature=secret", labels);
+  const other = new NetworkEndpoint({ host: "store.demo", port: 443, scheme: "https", name: "backup" });
+  expect(url).toMatchObject(labels);
+  expect(other.name).toBe("backup");
+  expect(url.id()).toBe(other.id());
+  expect(url.id()).toBe(endpointFromUrl("https://store.demo").id());
+  expect(JSON.stringify(url)).not.toContain("secret");
+  expect(mysqlEndpoint("db.demo", 3306, false, labels)).toMatchObject(labels);
+  expect(redisEndpoint("cache.demo", 6379, true, labels)).toMatchObject(labels);
+});
 
 test("logical identity normalizes addresses and distinguishes protocol and encryption", () => {
   const mysql = mysqlEndpoint("Db.Demo");

@@ -1,6 +1,9 @@
 import type { Endpoint } from "@compforge/harness-common";
 import { ProtocolError } from "../errors.js";
 import { NetworkEndpoint, validateEndpoint, type EndpointInput } from "./endpoint.js";
+
+export { probeDns, type DnsProbeOptions, type DnsProbeResult } from "./dns.js";
+
 export interface ConnectivityStage {
   stage: "dns" | "tcp" | "tls";
   status: "passed" | "failed";

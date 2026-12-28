@@ -223,7 +223,8 @@ usage protection and reclamation belong to consumers. See [the shared contract](
 `Endpoint` identifies the logical target by scheme, host, port and encryption requirement.
 `endpointId()` normalizes DNS names and IPv6 literals. Use unbracketed IPv6 addresses.
 Keep credentials, paths and query parameters in protocol configuration.
-`EndpointDeclaration` associates an endpoint with an optional local name, description and workload.
+Optional `name` and `description` describe the consumer’s use of the endpoint without changing its identity.
+The consumer owns the association with a workload.
 `DialEndpoint` describes the actual host and port after mapping, with an optional TLS server name.
 A temporary forwarded port leaves the original endpoint identity intact.
 

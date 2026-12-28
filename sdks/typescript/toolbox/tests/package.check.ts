@@ -52,13 +52,22 @@ test("published lifecycle and transport entries run in Node without protocol dri
       const admission = await probeAppArmorUnconfinedAdmission({run:async()=>({ok:true})},
         {namespace:'demo',serviceAccountName:'default',image:'runtime:v1'}, {timeoutMs:1000});
       assert.equal(admission.status,'allowed');
-      import { probeConnectivity } from '@compforge/harness-toolbox/network';
+      import { probeConnectivity, probeDns } from '@compforge/harness-toolbox/network';
       assert.equal(typeof probeConnectivity, 'function');
       import { endpointFromUrl, validateEndpoint } from '@compforge/harness-toolbox/endpoint';
       const endpoint = endpointFromUrl('https://user:secret@storage.test/object?signature=hidden');
       assert.equal(endpoint.id(), endpointFromUrl('https://storage.test:443/other').id());
       assert.deepEqual({ ...endpoint }, { scheme: 'https', host: 'storage.test', port: 443, secure: true });
+      const named = endpointFromUrl('https://storage.test', { name: 'archive', description: 'Long-term storage' });
+      assert.equal(named.id(), endpoint.id());
+      assert.deepEqual({ ...named }, { ...endpoint, name: 'archive', description: 'Long-term storage' });
       validateEndpoint(endpoint);
+      const lookup = await probeDns(named, async (_command, {stdin}) => {
+        assert.equal(JSON.parse(stdin).host, named.host);
+        return JSON.stringify({ attempts: [{name: named.host}], elapsedMs: 2, addresses: ['192.0.2.1'] });
+      }, {transport: 'system', timeoutMs: 100});
+      assert.equal(lookup.status, 'passed');
+      assert.equal(lookup.target.name, 'archive');
       import { ClientManager, EnvironmentContext, clientKey } from '@compforge/harness-toolbox';
       import { ToolboxError } from '@compforge/harness-toolbox';
       import { KubernetesError, ProtocolError } from '@compforge/harness-toolbox/errors';

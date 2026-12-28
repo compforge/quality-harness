@@ -1,17 +1,8 @@
 import { expect, test } from "bun:test";
 import { createServer } from "node:net";
-import { spawn } from "node:child_process";
+import { execute } from "./network-executor";
 import { ToolboxError, ProtocolError } from "../src/errors";
 import { probeConnectivity, type ConnectivityExecutor } from "../src/network/connectivity";
-
-const execute: ConnectivityExecutor = (command, options) => new Promise((resolve, reject) => {
-  const process = spawn(command[0]!, command.slice(1), { signal: options.signal, timeout: options.timeoutMs + 500 });
-  let output = "";
-  process.stdout.on("data", chunk => { output += chunk; });
-  process.on("error", reject);
-  process.on("close", code => code === 0 ? resolve(output) : reject(new Error(`probe exit ${code}`)));
-  process.stdin.end(options.stdin);
-});
 
 test("DNS and IP targets connect from the selected executor; refused port is TCP evidence", async () => {
   const server = createServer(socket => socket.end());
@@ -78,7 +69,8 @@ test("unsupported encrypted protocols are a capability gap, not an unhealthy end
 
 for (const scheme of ["https", "wss", "tls"]) {
   test(`${scheme} secure endpoint requires TLS evidence and excludes undeclared URL data`, async () => {
-    const target = { scheme, host: "store.demo", port: 443, secure: true, url: "https://store.demo/?signature=secret" };
+    const labels = { name: "archive", description: "Long-term storage" };
+    const target = { ...labels, scheme, host: "store.demo", port: 443, secure: true, url: "https://store.demo/?signature=secret" };
     const result = await probeConnectivity(target, async (_command, options) => {
       expect(JSON.parse(options.stdin)).toEqual({ host: "store.demo", port: 443, tls: true, timeoutMs: 100 });
       return JSON.stringify({ status: "passed", stages: [
@@ -87,7 +79,7 @@ for (const scheme of ["https", "wss", "tls"]) {
         { stage: "tls", status: "passed", elapsedMs: 1 },
       ] });
     }, { timeoutMs: 100 });
-    expect(result.target).toMatchObject({ scheme, host: "store.demo", port: 443, secure: true });
+    expect(result.target).toMatchObject({ ...labels, scheme, host: "store.demo", port: 443, secure: true });
     expect(JSON.stringify(result)).not.toContain("secret");
     await expect(probeConnectivity(target, async () => JSON.stringify({ status: "passed", stages: [
       { stage: "dns", status: "passed", elapsedMs: 1 }, { stage: "tcp", status: "passed", elapsedMs: 1 },

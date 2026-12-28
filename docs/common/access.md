@@ -54,6 +54,8 @@ interface NetworkAddress {
 interface Endpoint extends NetworkAddress, Identity {
   readonly scheme: string
   readonly secure: boolean
+  readonly name?: string
+  readonly description?: string
 }
 
 interface DialEndpoint extends NetworkAddress {
@@ -201,7 +203,7 @@ Transport 自身记录 `idle → initializing → ready`，启动失败或控制
 ## TypeScript 接入
 
 - [Endpoint](../../sdks/typescript/common/src/access/endpoint.ts) 的 `id()` 表示逻辑入口。
-  消费方原先的局部名称改用 `EndpointDeclaration.name`，描述和 Workload 也留在声明上。
+  消费方可用 `name` 和 `description` 描述入口的用途。这两个字段不参与身份计算，Workload 关联由消费方维护。
 - [ClientManager](../../sdks/typescript/common/src/access/client-manager.ts) 管理实现 `Lifecycle` 的资源。
   同一根执行中，各 Provider 在初始化时通过 `clients.get` 借用同一配置的 Transport，根执行结束后统一释放。
 - [TCP 连接](../../sdks/typescript/toolbox/src/transport/tcp.ts) 允许用 `TcpPath` 接入轻量映射函数。

@@ -516,21 +516,23 @@ identifiers, never keys, values or errors. Logging does not change retention or 
 ### Network connectivity
 
 `@compforge/harness-toolbox/network` exports `probeConnectivity(endpoint, execute, {timeoutMs, signal?})`.
-It consumes `Endpoint` from `@compforge/harness-common`; `ConnectivityTarget` is removed.
+It consumes `Endpoint` from `@compforge/harness-common`. The result target retains optional
+`name` and `description` fields. These labels stay out of the endpoint ID and remote command input.
 
 ```typescript
 import type { Endpoint } from "@compforge/harness-common";
 import { endpointFromUrl, validateEndpoint } from "@compforge/harness-toolbox/endpoint";
 
-const endpoint: Endpoint = endpointFromUrl("https://storage.example:9443/object?signature=private");
-// { scheme: "https", host: "storage.example", port: 9443, secure: true }
+const endpoint: Endpoint = endpointFromUrl("https://storage.example:9443/object?signature=private", {
+  name: "archive", description: "Long-term storage",
+});
 validateEndpoint(endpoint); // Pure validation; no DNS or I/O.
 ```
 
 The URL projection drops credentials, path, query and fragment, and unbrackets IPv6 hosts.
 HTTP(S), WS(S) and FTP have default ports. The `tls` scheme requires a port and sets `secure: true`.
 Other schemes require an explicit port and default to `secure: false`.
-Use `mysqlEndpoint` or `redisEndpoint` with an explicit encryption requirement for those protocols.
+`mysqlEndpoint` and `redisEndpoint` accept the host, port, encryption flag and optional display metadata.
 Errors do not expose the original URL. Keep the full URL separately for resource access.
 
 `secure` replaces `tls` in probe inputs and result targets. HTTPS/WSS/TLS require `secure: true`;
@@ -548,6 +550,34 @@ implicit execution on the caller host or ICMP requirement. Network failure retur
 evidence; missing Python, execution failure and incomplete output throw. TLS success
 does not establish HTTP authorization, object access or application download policy.
 
+
+### DNS-only probes
+
+Use `probeDns` with the same executor to resolve a hostname without contacting the application's port.
+The remote command uses only the Python 3 standard library. IP literals are rejected.
+
+```ts
+import { probeDns } from "@compforge/harness-toolbox/network";
+
+const udp = await probeDns(endpoint, execute, { timeoutMs: 3000, signal });
+const tcp = await probeDns(endpoint, execute, { timeoutMs: 3000, signal, transport: "tcp" });
+```
+
+- Direct queries default to UDP and an A record. Set `recordType: "AAAA"` for IPv6 addresses.
+  The executor reads the first nameserver from `/etc/resolv.conf` and uses its search or domain
+  settings and ndots. It tries up to six search suffixes and the bare name within one deadline.
+  A trailing dot suppresses search expansion. A truncated UDP reply returns `TRUNCATED`.
+- An explicit `resolver: { host: "192.0.2.53", port: 53 }` selects a numeric resolver and queries
+  the exact hostname. Use a separate call for each transport or resolver you want to compare.
+- Use `transport: "system"` without a resolver to observe `getaddrinfo` in the executor.
+  Local hosts files and caches can answer this lookup. The result omits resolver attribution.
+
+Inspect `attempts` for the queried names and errors, `addresses` for up to eight unique results,
+and `elapsedMs` for elapsed time inside the executor. Only `NXDOMAIN` and `NODATA` advance to the
+next search candidate. Socket errors such as `EPERM`, DNS replies such as `REFUSED` and socket
+`TIMEOUT` return failed observations. Cancellation, executor timeout, missing configuration
+and invalid executor output throw. The executor must enforce timeout and cancellation even if a
+system lookup blocks.
 
 ## Kubernetes environment and AppArmor admission
 

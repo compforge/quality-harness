@@ -1,6 +1,5 @@
 import { isIP } from "node:net";
 import type { Identity } from "../identity.js";
-import type { Workload } from "../system/workload.js";
 
 export interface NetworkAddress {
   readonly host: string;
@@ -12,17 +11,15 @@ export interface DialEndpoint extends NetworkAddress {
   readonly servername?: string;
 }
 
-/** Logical address. Credentials, paths, query strings and forwarded ports never participate. */
+/**
+ * @spec Only scheme, normalized host, port and encryption participate in identity.
+ * @why Consumers can describe different uses of the same logical endpoint.
+ */
 export interface Endpoint extends NetworkAddress, Identity {
   readonly scheme: string;
   readonly secure: boolean;
-}
-
-export interface EndpointDeclaration {
   readonly name?: string;
   readonly description?: string;
-  readonly workload?: Workload;
-  readonly endpoint: Endpoint;
 }
 
 /** @spec Within one transport, different protocols can share a TCP address without sharing sessions. */
