@@ -572,6 +572,12 @@ const tcp = await probeDns(endpoint, execute, { timeoutMs: 3000, signal, transpo
 - Use `transport: "system"` without a resolver to observe `getaddrinfo` in the executor.
   Local hosts files and caches can answer this lookup. The result omits resolver attribution.
 
+When readable, `resolvConf` contains the first 8 KiB of the executor's `/etc/resolv.conf` as UTF-8 text.
+A longer file sets `resolvConfTruncated: true`. Direct resolver discovery still processes the full file.
+The snapshot may include internal names and comments. System and explicit-resolver probes can run
+without the file. For those probes the snapshot is context only. Automatic discovery needs a readable
+file with a nameserver.
+
 Inspect `attempts` for the queried names and errors, `addresses` for up to eight unique results,
 and `elapsedMs` for elapsed time inside the executor. Only `NXDOMAIN` and `NODATA` advance to the
 next search candidate. Socket errors such as `EPERM`, DNS replies such as `REFUSED` and socket

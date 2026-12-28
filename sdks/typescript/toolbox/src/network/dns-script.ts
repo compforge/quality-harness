@@ -10,23 +10,48 @@ budget = q["timeoutMs"] / 1000
 # Leave time for executor startup and returning a socket timeout as evidence.
 deadline = start + budget - min(0.2, budget / 4)
 
-def configuration():
-    if q.get("resolver"):
-        return q["resolver"], [host.rstrip(".")]
+RESOLV_CONF_LIMIT = 8192
+
+def configuration(result):
+    system = q["transport"] == "system"
+    explicit = q.get("resolver")
+    snapshot = bytearray()
+    try:
+        with open("/etc/resolv.conf", "rb") as config:
+            if system or explicit:
+                snapshot = config.read(RESOLV_CONF_LIMIT + 1)
+            else:
+                selected = select_resolver(config, snapshot)
+    except OSError:
+        if not system and not explicit:
+            raise
+    else:
+        result["resolvConf"] = snapshot[:RESOLV_CONF_LIMIT].decode("utf-8", errors="replace")
+        if len(snapshot) > RESOLV_CONF_LIMIT:
+            result["resolvConfTruncated"] = True
+    if system:
+        return None, [host]
+    if explicit:
+        return explicit, [host.rstrip(".")]
+    return selected
+
+def select_resolver(lines, snapshot):
     server, suffixes, ndots = None, [], 1
-    with open("/etc/resolv.conf", encoding="ascii", errors="ignore") as config:
-        for line in config:
-            fields = line.split("#")[0].split(";")[0].split()
-            if len(fields) < 2:
-                continue
-            if fields[0] == "nameserver" and server is None:
-                server = {"host": str(ipaddress.ip_address(fields[1])), "port": 53}
-            elif fields[0] in ("domain", "search"):
-                suffixes = fields[1:7] if fields[0] == "search" else fields[1:2]
-            elif fields[0] == "options":
-                for option in fields[1:]:
-                    if option.startswith("ndots:") and option[6:].isdigit():
-                        ndots = min(15, int(option[6:]))
+    for raw in lines:
+        # Only the returned evidence is bounded. Later directives can still affect the query.
+        snapshot.extend(raw[:RESOLV_CONF_LIMIT + 1 - len(snapshot)])
+        line = raw.decode("ascii", errors="ignore")
+        fields = line.split("#")[0].split(";")[0].split()
+        if len(fields) < 2:
+            continue
+        if fields[0] == "nameserver" and server is None:
+            server = {"host": str(ipaddress.ip_address(fields[1])), "port": 53}
+        elif fields[0] in ("domain", "search"):
+            suffixes = fields[1:7] if fields[0] == "search" else fields[1:2]
+        elif fields[0] == "options":
+            for option in fields[1:]:
+                if option.startswith("ndots:") and option[6:].isdigit():
+                    ndots = min(15, int(option[6:]))
     if not server:
         raise RuntimeError("No DNS resolver configured")
     if host.endswith("."):
@@ -131,10 +156,8 @@ def lookup(server, name):
     raise ValueError()
 
 result = {"addresses": [], "attempts": []}
-if q["transport"] == "system":
-    server, names = None, [host]
-else:
-    server, names = configuration()
+server, names = configuration(result)
+if server:
     result["resolver"] = server
 for name in names:
     attempt = {"name": name}

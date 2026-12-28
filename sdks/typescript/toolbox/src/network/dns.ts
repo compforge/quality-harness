@@ -19,6 +19,9 @@ export interface DnsProbeResult {
   transport: NonNullable<DnsProbeOptions["transport"]>;
   recordType: NonNullable<DnsProbeOptions["recordType"]>;
   resolver?: NetworkAddress;
+  /** Executor-local /etc/resolv.conf at probe time, when readable. May include comments and internal names. */
+  resolvConf?: string;
+  resolvConfTruncated?: true;
   elapsedMs: number;
   attempts: { name: string; error?: string }[];
   status: "passed" | "failed";
@@ -78,9 +81,12 @@ export async function probeDns(target: EndpointInput, execute: ConnectivityExecu
     resolver: resolver && { host: resolver.host, port: resolver.port } });
   const raw = await execute(["python3", "-c", DNS_SCRIPT], { stdin, timeoutMs, signal });
   signal?.throwIfAborted();
-  const result = JSON.parse(raw) as Pick<DnsProbeResult, "addresses" | "attempts" | "elapsedMs" | "resolver">;
+  const result = JSON.parse(raw) as Pick<DnsProbeResult,
+    "addresses" | "attempts" | "elapsedMs" | "resolver" | "resolvConf" | "resolvConfTruncated">;
   const server = result?.resolver;
   if (!result || !Number.isFinite(result.elapsedMs) || result.elapsedMs < 0
+    || (result.resolvConf !== undefined && (typeof result.resolvConf !== "string" || result.resolvConf.length > 8192))
+    || (result.resolvConfTruncated !== undefined && (result.resolvConfTruncated !== true || result.resolvConf === undefined))
     || (transport === "system" ? server !== undefined : !server || !validResolver(server))
     || (resolver && (server?.host !== resolver.host || server.port !== resolver.port))
     || !Array.isArray(result.addresses) || result.addresses.length > 8
@@ -91,6 +97,8 @@ export async function probeDns(target: EndpointInput, execute: ConnectivityExecu
   const attempts = readAttempts(result.attempts, endpoint.host, exact, result.addresses.length > 0);
   const error = attempts.at(-1)!.error;
   return { target: endpoint, transport, recordType, elapsedMs: result.elapsedMs, attempts, addresses: result.addresses,
+    ...(result.resolvConf !== undefined && { resolvConf: result.resolvConf }),
+    ...(result.resolvConfTruncated && { resolvConfTruncated: true }),
     ...(server && { resolver: { host: server.host, port: server.port } }),
     ...(error ? { status: "failed", error } : { status: "passed" }) };
 }

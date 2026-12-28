@@ -93,7 +93,7 @@ function fixture(python: string): ConnectivityExecutor {
 
 const config = `
 import io, socket
-open = lambda *args, **kwargs: io.StringIO("nameserver 192.0.2.53\\nsearch svc.example\\noptions ndots:5\\n")
+open = lambda *args, **kwargs: io.BytesIO(b"nameserver 192.0.2.53\\nsearch svc.example\\noptions ndots:5\\n")
 class Socket:
     def __enter__(self): return self
     def __exit__(self, *args): pass
@@ -108,6 +108,8 @@ def send(self, data): raise PermissionError(1, "sensitive message")
 Socket.send = send`), { timeoutMs });
   expect(result).toMatchObject({ status: "failed", error: "EPERM", resolver: { host: "192.0.2.53", port: 53 },
     attempts: [{ name: "store.demo.svc.example", error: "EPERM" }] });
+  expect(result.resolvConf).toBe("nameserver 192.0.2.53\nsearch svc.example\noptions ndots:5\n");
+  expect(result.resolvConfTruncated).toBeUndefined();
   expect(JSON.stringify(result)).not.toContain("sensitive");
 });
 
@@ -141,7 +143,7 @@ test("input validation and cancellation prevent execution", async () => {
 
 test("tool errors, missing configuration and malformed executor results are acquisition failures", async () => {
   await expect(probeDns(target, async () => { throw new Error("missing python"); }, { timeoutMs })).rejects.toThrow("missing python");
-  await expect(probeDns(target, fixture('import io\nopen = lambda *a, **k: io.StringIO("")'), { timeoutMs })).rejects.toThrow("probe exit");
+  await expect(probeDns(target, fixture('import io\nopen = lambda *a, **k: io.BytesIO(b"")'), { timeoutMs })).rejects.toThrow("probe exit");
   await expect(probeDns(target, async () => "{}", { timeoutMs })).rejects.toThrow("Invalid DNS probe result");
 });
 
@@ -163,6 +165,7 @@ test("unrelated query names and inconsistent responses cannot be attributed to t
   const options = { resolver, timeoutMs };
   const data = { resolver, elapsedMs: 1, attempts: [{ name: target.host }], addresses: ["192.0.2.1"] };
   for (const patch of [
+    { resolvConf: 42 }, { resolvConf: "x".repeat(8193) }, { resolvConfTruncated: true },
     { resolver: { host, port: 5053 } }, { attempts: [{ name: "other.demo" }] },
     { attempts: [{ name: target.host, error: "REFUSED" }] }, { addresses: [] }, { addresses: ["::1"] },
   ]) {
@@ -173,4 +176,40 @@ test("unrelated query names and inconsistent responses cannot be attributed to t
     cancel.abort(new Error("cancelled during execution"));
     return JSON.stringify(data);
   }, { ...options, signal: cancel.signal })).rejects.toThrow("cancelled during execution");
+});
+
+test("system and explicit probes capture configuration without using it to select a server", async () => {
+  const text = "# generated\nnameserver 192.0.2.54\nsearch example.test\n";
+  const run = fixture('import io\nopen = lambda *a, **k: io.BytesIO(' + JSON.stringify(text) + '.encode())');
+  const system = await probeDns({ host: "localhost", port: 80 }, run, { transport: "system", timeoutMs });
+  expect(system.resolvConf).toBe(text);
+  expect(system.resolver).toBeUndefined();
+  await udpFixture(packet => reply(packet, 0x8185), async port => {
+    const resolver = { host, port };
+    const response = await probeDns(target, run, { resolver, timeoutMs });
+    expect(response).toMatchObject({ resolver, resolvConf: text, error: "REFUSED" });
+  });
+});
+
+test("a missing file does not block an explicit probe or a system lookup", async () => {
+  const run = fixture("def open(*a, **k): raise FileNotFoundError()");
+  const system = await probeDns({ host: "localhost", port: 80 }, run, { transport: "system", timeoutMs });
+  expect(system.status).toBe("passed");
+  expect(system).not.toHaveProperty("resolvConf");
+  await udpFixture(packet => reply(packet, 0x8180, [192, 0, 2, 8]), async port => {
+    const response = await probeDns(target, run, { resolver: { host, port }, timeoutMs });
+    expect(response.status).toBe("passed");
+    expect(response).not.toHaveProperty("resolvConf");
+  });
+  await expect(probeDns(target, run, { timeoutMs })).rejects.toThrow("probe exit");
+});
+
+test("truncating file evidence does not hide a later nameserver from the probe", async () => {
+  const run = fixture(config + `
+open = lambda *a, **k: io.BytesIO(b"#" * 9000 + b"\\nnameserver 192.0.2.53\\n")
+def send(self, data): raise PermissionError(1, "denied")
+Socket.send = send`);
+  const response = await probeDns(target, run, { timeoutMs });
+  expect(response.resolvConf).toBe("#".repeat(8192));
+  expect(response).toMatchObject({ resolvConfTruncated: true, resolver: { host: "192.0.2.53", port: 53 }, error: "EPERM" });
 });

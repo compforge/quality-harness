@@ -64,10 +64,12 @@ test("published lifecycle and transport entries run in Node without protocol dri
       validateEndpoint(endpoint);
       const lookup = await probeDns(named, async (_command, {stdin}) => {
         assert.equal(JSON.parse(stdin).host, named.host);
-        return JSON.stringify({ attempts: [{name: named.host}], elapsedMs: 2, addresses: ['192.0.2.1'] });
+        return JSON.stringify({ attempts: [{name: named.host}], elapsedMs: 2, addresses: ['192.0.2.1'],
+          resolvConf: 'nameserver 192.0.2.53' });
       }, {transport: 'system', timeoutMs: 100});
       assert.equal(lookup.status, 'passed');
       assert.equal(lookup.target.name, 'archive');
+      assert.equal(lookup.resolvConf, 'nameserver 192.0.2.53');
       import { ClientManager, EnvironmentContext, clientKey } from '@compforge/harness-toolbox';
       import { ToolboxError } from '@compforge/harness-toolbox';
       import { KubernetesError, ProtocolError } from '@compforge/harness-toolbox/errors';

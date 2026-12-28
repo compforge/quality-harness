@@ -104,3 +104,5 @@ nameserver，按搜索域和 ndots 顺序发送 UDP A 查询。调用方可选 T
 精确查询原域名。系统解析模式使用 `getaddrinfo`，结果可能来自本地缓存或 hosts 文件。
 直接查询记录各候选域名的错误，区分发送失败（如 `EPERM`）、服务端应答（如 `REFUSED`）与超时。
 解析器地址表示请求目的地，执行环境中的透明代理可能改变实际路径。
+执行环境的 `/etc/resolv.conf` 可读时，`resolvConf` 保留其前 8 KiB 文本，超出时标记 `resolvConfTruncated`。
+系统解析和显式指定解析器时，这份快照仅供对照，文件缺失或不可读也可继续探测。
