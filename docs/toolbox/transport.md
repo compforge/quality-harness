@@ -89,7 +89,7 @@ dispose 等待晚到的转发并停止它，等待子进程退出；清理失败
 ### Endpoint 与连通性
 
 TypeScript Common 的 `Endpoint` 以 scheme、host、port、secure 定义逻辑地址和 `id()`。
-`EndpointDeclaration` 将地址与消费方的 name、description 和 workload 关联，供调用方定位访问与探测实例。
+`Endpoint` 的可选字段 `name` 和 `description` 随探测结果保留。调用方通过 Executor 选择探测实例。
 `DialEndpoint` 携带实际连接地址和可选的 TLS servername。
 Endpoint 不携带执行适配器、凭据或完整资源 URL。Service、DataSource 与独立资源都可提供 Endpoint；关系归消费方。
 Toolbox 的 `endpointFromUrl` 提取网络入口并剔除资源路径和签名，`validateEndpoint` 统一校验地址字段。
@@ -98,3 +98,11 @@ Toolbox 的 `endpointFromUrl` 提取网络入口并剔除资源路径和签名�
 `probeConnectivity` 在调用方选择的执行环境观察 DNS、TCP、TLS 阶段及耗时，当前只支持
 https/wss/tls 的直接 TLS。其它加密协议抛 `ProtocolError`（继承 `ToolboxError`，kind 为 `protocol`，code 为 `Unsupported`），不能降级为 TCP 成功。
 协议客户端仍负责 MySQL 等协议内的 TLS 协商；网络失败证据与执行能力缺口分别保留。
+
+`probeDns` 复用同一 Executor，单独解析 Endpoint 的主机名。默认从执行环境的 `/etc/resolv.conf` 读取首个
+nameserver，按搜索域和 ndots 顺序发送 UDP A 查询。调用方可选 TCP 或 AAAA，也可指定解析器 IP 和端口
+精确查询原域名。系统解析模式使用 `getaddrinfo`，结果可能来自本地缓存或 hosts 文件。
+直接查询记录各候选域名的错误，区分发送失败（如 `EPERM`）、服务端应答（如 `REFUSED`）与超时。
+解析器地址表示请求目的地，执行环境中的透明代理可能改变实际路径。
+执行环境的 `/etc/resolv.conf` 可读时，`resolvConf` 保留其前 8 KiB 文本，超出时标记 `resolvConfTruncated`。
+系统解析和显式指定解析器时，这份快照仅供对照，文件缺失或不可读也可继续探测。
