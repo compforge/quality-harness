@@ -79,6 +79,17 @@ TypeScript 在启动 helper 前共用一个候选发现和探测时限。单个�
 `pod-relay.probe` 记录容器序号、解释器、是否可用、退出码或错误类别和安全错误码，省略命令、输出和原始错误。
 已启动的 helper 与业务请求不会被重放。
 
+### 在 Pod 内执行命令
+
+TypeScript 的 `PodCommandTransport.run(argv, input, timeoutMs, signal?)` 调用宿主绑定的
+`PodRunner`。宿主选择容器，校验退出状态并限制输出大小。命令必须已安装在目标容器内。
+固定参数按 argv 传递，查询数据以 JSON 进入 stdin，调用方负责解析 stdout。
+`PodPythonTransport` 使用同一执行逻辑，命令为解释器、`-c` 和脚本。
+
+每次调用只执行一次。单次取消不影响其他调用，释放 Transport 会取消所有在途等待。
+宿主应将信号传入 exec。远端命令也应限制执行时间，连接中断后无法确认远端进程已退出。
+`pod-command.run` 只记录超时预算及执行状态，避免将参数、请求和响应写入追踪。
+
 ### 端口转发
 
 TypeScript ServicePortForwardTransport 共享同一 namespace 的发现结果与转发；一个 borrower 取消不影响其它 borrower。

@@ -128,6 +128,7 @@ export class MysqlDatabase implements Database {
       name: "MySQL connection", ...this.options,
       open: async (transport, attempt) => {
         if (transport.kind === "python") return { connection: { kind: "python", transport }, transport: transport.name };
+        if (transport.kind !== "tcp") throw new ToolboxError("MySQL requires TCP or Pod Python", { kind: "unsupported_operation" });
         try {
           const address = mysqlEndpoint(target.host, target.port);
           return await ManagedTcpTransport.open(transport, address, attempt, async (endpoint, feedback): Promise<Session> => {

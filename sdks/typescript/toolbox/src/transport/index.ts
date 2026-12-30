@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { serviceIdentity } from "../kubernetes/service/index";
 import type { ResourceAccess, ResourceRequestOptions } from "../kubernetes/resources";
 import { Transport } from "./lifecycle";
+import type { PodCommandTransport, PodPythonTransport } from "./pod-command";
 import type { ConnectionAttempt } from "../connection/acquire";
 export { Transport } from "./lifecycle";
 export type { TcpObservation } from "./reachability";
@@ -61,22 +62,8 @@ export class PortForwardTransport extends ManagedTcpTransport {
   protected override async close(): Promise<void> { await this.release?.(); }
 }
 
-export interface PodRunOptions { stdin: string; timeoutMs: number }
-export type PodRunner = (command: readonly string[], options: PodRunOptions) => Promise<string>;
-
-/** A Python-capable Pod path. Protocol code supplies the script; the host enforces access. */
-export class PodPythonTransport extends Transport {
-  readonly kind = "python";
-  readonly name = "pod-python";
-  constructor(private readonly exec: PodRunner, private readonly python = "python") { super(); }
-  protected override paths(): readonly TransportPath[] { return [this]; }
-  run(script: string, input: unknown, timeoutMs: number): Promise<string> {
-    this.signal.throwIfAborted();
-    return this.exec([this.python, "-c", script], { stdin: JSON.stringify(input), timeoutMs });
-  }
-}
-
-export type TransportPath = TcpPath | PodPythonTransport;
+export * from "./pod-command";
+export type TransportPath = TcpPath | PodPythonTransport | PodCommandTransport;
 
 /** Only failure to establish a connection permits a route change; never replay protocol operations. */
 export function isConnectionNetworkError(error: unknown): boolean {
