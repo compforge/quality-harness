@@ -438,6 +438,30 @@ operations, including uncached reads. Operations must honor the signal for promp
 MySQL reads retain their underlying client's timeout/cancellation policy. Adapter close owns neither
 the scope nor the database. A waiter's optional signal to `scope.read` cancels only that waiter.
 
+## Run a command in a Pod
+
+Bind a runner to one authorized container. The host chooses the executable, checks the exit
+status and bounds output. Pass arguments as an array and send request data as JSON on stdin.
+
+```ts
+import { PodCommandTransport } from "@compforge/harness-toolbox/transport";
+
+const transport = new PodCommandTransport(async (argv, options) => {
+  const result = await executor.exec({ pod, container }, [...argv], options);
+  if (!result.ok) throw new Error("Pod operation failed");
+  return result.stdout;
+});
+try {
+  const output = await transport.run(["/bin/catalog", "lookup"], { id: "item-7" }, 5000);
+  const item = JSON.parse(output);
+} finally {
+  await transport.dispose();
+}
+```
+
+The runner receives a cancellation signal and timeout. It must honor them. The transport
+returns stdout unchanged and never retries. Use `PodPythonTransport` for Python scripts.
+
 ## Shared Pod relay transport
 
 `PodRelayTransport` opens TCP routes through an existing Running/Ready Pod. It discovers an

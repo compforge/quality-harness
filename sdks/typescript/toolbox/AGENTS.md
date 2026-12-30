@@ -15,7 +15,7 @@ toolbox/
 ├── src/errors.ts        # 稳定错误 kind/code；原始 cause 只供调试
 ├── src/connection/     # 共享连接获取预算、取消、路由回退与晚到连接回收
 ├── src/network/         # Endpoint 地址投影、校验与指定执行环境的 DNS/TCP/TLS 探测
-├── src/transport/       # TCP 可达性、直连、端口转发、Pod relay 与 Pod Python 路径
+├── src/transport/       # TCP 可达性、直连、端口转发、Pod relay、Pod 命令与 Python 执行
 ├── src/kubernetes/compute* # 集群/实例 CPU、内存与独立采集覆盖
 ├── src/kubernetes/      # 资源 get/list、根 HTTP 连接池、exec/forward
 ├── src/kubernetes/pod/  # Pod 模型与选择；log/ 负责实例校验和 Pod 日志协议适配
