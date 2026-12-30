@@ -689,16 +689,21 @@ Import the reader for the configured backend. Both implement `TraceDBReader` fro
 to the pool size and pass a shared abort signal to bound total time across pages.
 
 ```ts
-import { APMPLUSSERVERClient } from "@volcengine/apmplusserver";
+import { Agent } from "node:https";
+import { TlsService } from "@volcengine/openapi/lib/services/tls/index.js";
 import { APMPlusReader } from "@compforge/harness-toolbox/tracedb/apmplus";
 import { JaegerReader } from "@compforge/harness-toolbox/tracedb/jaeger";
 
-const sdk = new APMPLUSSERVERClient({
-  region: "cn-beijing", host: "apmplus-server.cn-beijing.volcengineapi.com",
-  credentialProvider, autoRetry: false,
-  httpOptions: { connectTimeout: 3000, readTimeout: 10000, pool: { keepAlive: true, maxSockets: 2 } },
+const pool = new Agent({ keepAlive: true, maxSockets: 2 });
+const tls = new TlsService({
+  region, host: "tls-" + region + ".volces.com", protocol: "https:", version: "0.3.0",
+  accessKeyId, secretKey, sessionToken,
 });
-const cloud = new APMPlusReader(sdk, { timeoutMs: 10000 });
+const cloud = new APMPlusReader({
+  SearchLogs: (request, config) => tls.SearchLogs(request, {
+    ...config, httpsAgent: pool, maxRedirects: 0,
+  }),
+}, { topicId, timeoutMs: 10000 });
 const jaeger = new JaegerReader(openSearchClient, "jaeger-span-*");
 const signal = AbortSignal.timeout(30000);
 try {
@@ -711,7 +716,7 @@ try {
   }
   const local = await jaeger.getTrace({ traceId, maxSpans: 5000 }, signal);
 } finally {
-  sdk.destroy();
+  pool.destroy();
 }
 ```
 
@@ -734,13 +739,17 @@ written pages with the caller. A live index can change between requests, so a mi
 between `written` and `expected` indicates incomplete or changed coverage. Matching counts
 alone cannot guarantee a consistent snapshot.
 
-Supply a read-only SDK credential provider and the endpoint for the authorized region.
-`projectName` only filters ListSpan. GetTraceDetail accepts a Trace ID and a time hint in Unix
-seconds. The default hint is zero. Set a hint only when the observation time is reliable.
-Discovery uses a half-open window in Unix seconds and returns start times in milliseconds.
-Check `truncated` on each result. OpenSearch search_after and APMPlus offsets page through live data.
+Install `@volcengine/openapi` in the host and grant read-only TLS SearchLogs access to
+the APMPlus span topic. Both operations use the same regional client and topic ID.
+Discovery filters indexed `attributes.<key>` fields and rechecks exact tag values and span
+start times in the half-open Unix-second window. TLS log time may lag the start, so the
+search extends one hour beyond the end. Matches report start times in milliseconds.
+For detail reads, `suggestTime` is Unix seconds and selects one hour on either side.
+Without a hint the reader searches the last 24 hours. Older traces need a hint.
 
-The SDK decodes the whole detail response before `maxSpans` limits retained spans. Use a bounded
-request handler for a wire byte limit. APMPlus snapshots keep projected span metadata, status and token
+OpenSearch uses search_after and TLS uses Context. The TLS timeout covers all pages of
+one read. Check `truncated` for limits and incomplete results. TLS hit counts can describe
+a single page, so snapshots omit `reportedCount`. Coverage remains unknown even after
+exhausting the cursor. APMPlus snapshots keep projected span metadata, status and token
 counts. Jaeger snapshots retain native documents including tags and logs. Apply the target's data
 policy before persisting either format. Empty results, rejected requests and malformed data are distinct.

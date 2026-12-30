@@ -1,7 +1,7 @@
 {
   "name": "@compforge/harness-toolbox",
   "license": "MIT",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "description": "Shared infrastructure clients, transports and bounded data capture",
   "type": "module",
   "scripts": {
@@ -212,7 +212,6 @@
     "@redis/client": "6.1.0",
     "@smithy/core": "3.34.1",
     "@smithy/node-http-handler": "4.12.1",
-    "@volcengine/apmplusserver": "1.0.6",
     "js-yaml": "4.3.2",
     "mysql2": "3.23.1",
     "node-fetch": "2.7.0",

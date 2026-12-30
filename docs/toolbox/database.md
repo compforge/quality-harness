@@ -48,7 +48,10 @@ TypeScript 的 `TraceDBReader` 面向两种查询。
 Span ID 在服务端过滤。调用方指定每页大小，逐页持久化原始记录，并在中断时保留已写入的证据。
 计数与下载各自读取实时索引，条数不符表明覆盖有变化，条数相同也不能保证快照一致。
 
-`APMPlusReader` 借用火山引擎官方 SDK 客户端，依次读取 ListSpan 页，按需调用 GetTraceDetail。
+`APMPlusReader` 借用火山引擎 TLS 客户端，在同一个 Span Topic 内通过 `SearchLogs` 和 `Context` 分页。
+发现阶段检索 `attributes.<key>`，为延迟上报向后多查一小时，再精确匹配标签和 Span 开始时间。
+详情按 `trace_id` 查时间提示前后各一小时，省略提示时查最近 24 小时。
+命中上限后还有匹配项或 TLS 返回部分结果时标记截断。单页命中数不能作为整条 Trace 的总数。
 宿主负责地域、权限、连接池、并发和总预算。两个读取器都不关闭借用的客户端。
 Trace Harness 从单次快照构建 `TraceDBSource`，按真实父子关系分析并报告覆盖缺口。
 参见 [Toolbox 示例](../../sdks/typescript/toolbox/README.md#tracedb) 和
