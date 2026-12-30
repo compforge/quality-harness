@@ -6,8 +6,8 @@
 `select(query, signal)`, `fetch(traceId, fields, signal)`, `read(refs, fields, signal)` and `close()`.
 Selection returns unique IDs; fetch returns a complete projected skeleton; read extends evidence using
 its frozen physical references. Remote adapters must propagate cancellation and use bounded client
-concurrency/timeouts. The host supplies credentials and business query translation. No OpenSearch
-adapter is supplied by this package; hosts can implement Source with their existing toolbox client.
+concurrency/timeouts. The host supplies credentials and business query translation. For remote Jaeger or APMPlus reads,
+use a Toolbox reader and open the resulting [snapshot](#tracedb-snapshots).
 
 `session.select()` persists a Dataset. `Dataset.load(path)` reopens it for the same Source namespace.
 Source namespaces must identify backend/environment/index scope without embedding credentials.
@@ -90,3 +90,32 @@ Omitted workDir creates a temporary Session workspace, removed at close. A suppl
 Datasets and evidence. Save reports outside temporary workspaces when they must survive Session close.
 
 The language-neutral requirements and shared fixture are in [the loading contract](../../../../spec/trace-loading.md).
+
+## TraceDB snapshots
+
+Read once using a Toolbox `JaegerReader` or `APMPlusReader`. Pass the snapshot directly or reopen its
+JSON representation offline. The source owns one observed trace, with a namespace derived from the
+snapshot contents. Its selection filters run locally on the captured fields. Use the remote reader's
+`listSpans` for discovery before acquisition.
+
+```ts
+import { TraceDBSource, TraceHarness, render } from "@compforge/trace-harness";
+
+const source = new TraceDBSource(snapshot);
+const harness = new TraceHarness({ specs: [{ kind: "span", matches: () => true }] });
+await using session = harness.open(source);
+const dataset = await session.select();
+for await (const analysis of session.trees(dataset)) {
+  const complete = source.coverage.status === "complete";
+  await session.analyze(analysis, complete ? {} : { metrics: [], diagnosis: false });
+  await session.prepareView(analysis, { full: true });
+  const html = render(harness.buildView(analysis, { scope: "trace" }), { format: "html" });
+}
+```
+
+This example preserves one node per physical span. Supply your own specs to group spans.
+Keep `source.coverage` with the report. A successful uncapped Jaeger scan with all parents present
+covers the observed query. APMPlus summaries leave coverage unknown even when counts agree.
+A missing parent, count mismatch or limit makes the observation partial. Empty snapshots select
+no trace. Duplicate IDs and parent cycles fail before assembly. Selection and detail reads never
+contact either backend. The caller budgets the snapshot itself separately from Session projections.

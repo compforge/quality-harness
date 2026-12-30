@@ -10,7 +10,7 @@ command, plugin protocol, test model or verdict.
 
 The package supports Node.js 22+ and Bun. Install with `npm install @compforge/harness-toolbox`.
 Use `@compforge/harness-toolbox/duration` to parse a positive duration such as `30m` or `2d` into milliseconds.
-`searchAfterPages` from `@compforge/harness-toolbox/vectordb/opensearch/search-after` yields raw OpenSearch
+`searchAfterPages` from `@compforge/harness-toolbox/search/opensearch/search-after` yields raw OpenSearch
 hit pages with a caller supplied query and stable sort. It streams pages without owning the client or
 claiming snapshot consistency; callers supply cancellation and decide how to persist or verify results.
 Protocol adapters have separate entry points; importing lifecycle or transport contracts does
@@ -633,7 +633,7 @@ key without assuming no object exists. No customer object is read or overwritten
 
 ### OpenSearch health snapshot
 
-`@compforge/harness-toolbox/vectordb/opensearch/health` exports `probeOpenSearchHealth`. It accepts an already prepared
+`@compforge/harness-toolbox/search/opensearch/health` exports `probeOpenSearchHealth`. It accepts an already prepared
 read-only client and a cancellation/deadline budget. It reads cluster health, allocation, disk watermarks,
 index write blocks, shard state and cluster statistics, retaining independent acquisition gaps and
 protocol-level warnings. It neither discovers application configuration nor registers Doctor checks.
@@ -644,7 +644,7 @@ Consumers choose whether a warning fails their check and attach their own eviden
 Only subpaths declared in `package.json` exports are supported. Client/protocol capabilities have
 explicit entries; implementation helpers are private, independent of source file layout.
 
-`@compforge/harness-toolbox/vectordb/opensearch/health` exports `probeOpenSearchHealth`,
+`@compforge/harness-toolbox/search/opensearch/health` exports `probeOpenSearchHealth`,
 `groupOpenSearchObservations`, `analyzeOpenSearch`, `openSearchCapacityConclusion` and their
 OpenSearch types. Collection returns observations and individual failures; analysis can be repeated
 on a recorded `OpenSearchSnapshot` without I/O. Observation IDs use `opensearch-`, finding kinds
@@ -681,3 +681,47 @@ Prometheus and VictoriaMetrics adapters live under `metricdb/prometheus` and
 `metricdb/victoriametrics`; the shared client owns HTTP access and response validation.
 Query results retain `data`, `warnings`, `infos` and optional `isPartial`.
 Exact query bounds do not guarantee that all samples have reached storage.
+
+### TraceDB
+
+Import the reader for the configured backend. Both implement `TraceDBReader` from
+`@compforge/harness-toolbox/tracedb`. The host owns and reuses the clients. Limit concurrent calls
+to the pool size and pass a shared abort signal to bound total time across pages.
+
+```ts
+import { APMPLUSSERVERClient } from "@volcengine/apmplusserver";
+import { APMPlusReader } from "@compforge/harness-toolbox/tracedb/apmplus";
+import { JaegerReader } from "@compforge/harness-toolbox/tracedb/jaeger";
+
+const sdk = new APMPLUSSERVERClient({
+  region: "cn-beijing", host: "apmplus-server.cn-beijing.volcengineapi.com",
+  credentialProvider, autoRetry: false,
+  httpOptions: { connectTimeout: 3000, readTimeout: 10000, pool: { keepAlive: true, maxSockets: 2 } },
+});
+const cloud = new APMPlusReader(sdk, { timeoutMs: 10000 });
+const jaeger = new JaegerReader(openSearchClient, "jaeger-span-*");
+const signal = AbortSignal.timeout(30000);
+try {
+  const page = await cloud.listSpans({ start, end, tags: { "test.id": "demo" }, limit: 50 }, signal);
+  const hit = page.matches[0];
+  if (hit) {
+    const snapshot = await cloud.getTrace({
+      traceId: hit.traceId, suggestTime: Math.floor(hit.startMs / 1000), maxSpans: 5000,
+    }, signal);
+  }
+  const local = await jaeger.getTrace({ traceId, maxSpans: 5000 }, signal);
+} finally {
+  sdk.destroy();
+}
+```
+
+Supply a read-only SDK credential provider and the endpoint for the authorized region.
+`projectName` only filters ListSpan. GetTraceDetail accepts a Trace ID and a time hint in Unix
+seconds. The default hint is zero. Set a hint only when the observation time is reliable.
+Discovery uses a half-open window in Unix seconds and returns start times in milliseconds.
+Check `truncated` on each result. OpenSearch search_after and APMPlus offsets page through live data.
+
+The SDK decodes the whole detail response before `maxSpans` limits retained spans. Use a bounded
+request handler for a wire byte limit. APMPlus snapshots keep projected span metadata, status and token
+counts. Jaeger snapshots retain native documents including tags and logs. Apply the target's data
+policy before persisting either format. Empty results, rejected requests and malformed data are distinct.

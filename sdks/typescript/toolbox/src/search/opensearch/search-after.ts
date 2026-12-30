@@ -1,3 +1,4 @@
+import { traceAccess } from "@compforge/harness-common";
 import type { SearchEngine, SearchQuery } from "./types";
 
 export interface SearchAfterOptions {
@@ -5,6 +6,7 @@ export interface SearchAfterOptions {
   /** The caller must include a stable tie breaker in this sort. */
   sort: readonly Record<string, unknown>[];
   pageSize: number;
+  source?: readonly string[];
   signal?: AbortSignal;
 }
 
@@ -26,10 +28,13 @@ export async function* searchAfterPages(
       query: options.query,
       sort: options.sort,
       size: options.pageSize,
+      ...(options.source && { _source: options.source }),
       track_total_hits: false,
       ...(cursor ? { search_after: cursor } : {}),
     };
-    const result = await search.search(index, body);
+    const result = await traceAccess("opensearch.search_after", { pageSize: options.pageSize },
+      () => search.search(index, body, options.signal), options.signal);
+    options.signal?.throwIfAborted();
     if (result.timed_out === true || Number((result._shards as Record<string, unknown> | undefined)?.failed ?? 0) > 0) {
       throw new Error(`OpenSearch search_after page failed for index '${index}'`);
     }

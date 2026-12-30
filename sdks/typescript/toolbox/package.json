@@ -1,7 +1,7 @@
 {
   "name": "@compforge/harness-toolbox",
   "license": "MIT",
-  "version": "0.20.1",
+  "version": "0.21.0",
   "description": "Shared infrastructure clients, transports and bounded data capture",
   "type": "module",
   "scripts": {
@@ -50,9 +50,21 @@
       "types": "./dist/kv/redis/index.d.ts",
       "import": "./dist/kv/redis/index.js"
     },
-    "./vectordb/opensearch": {
-      "types": "./dist/vectordb/opensearch/index.d.ts",
-      "import": "./dist/vectordb/opensearch/index.js"
+    "./tracedb": {
+      "types": "./dist/tracedb/index.d.ts",
+      "import": "./dist/tracedb/index.js"
+    },
+    "./tracedb/jaeger": {
+      "types": "./dist/tracedb/jaeger.d.ts",
+      "import": "./dist/tracedb/jaeger.js"
+    },
+    "./tracedb/apmplus": {
+      "types": "./dist/tracedb/apmplus.d.ts",
+      "import": "./dist/tracedb/apmplus.js"
+    },
+    "./search/opensearch": {
+      "types": "./dist/search/opensearch/index.d.ts",
+      "import": "./dist/search/opensearch/index.js"
     },
     "./s3": {
       "types": "./dist/s3/index.d.ts",
@@ -94,9 +106,9 @@
       "types": "./dist/metricdb/index.d.ts",
       "import": "./dist/metricdb/index.js"
     },
-    "./vectordb/opensearch/health": {
-      "types": "./dist/vectordb/opensearch/health.d.ts",
-      "import": "./dist/vectordb/opensearch/health.js"
+    "./search/opensearch/health": {
+      "types": "./dist/search/opensearch/health.d.ts",
+      "import": "./dist/search/opensearch/health.js"
     },
     "./kubernetes/apparmor": {
       "types": "./dist/kubernetes/apparmor.d.ts",
@@ -174,13 +186,13 @@
       "types": "./dist/kv/redis/key-stats.d.ts",
       "import": "./dist/kv/redis/key-stats.js"
     },
-    "./vectordb/opensearch/endpoint": {
-      "types": "./dist/vectordb/opensearch/endpoint.d.ts",
-      "import": "./dist/vectordb/opensearch/endpoint.js"
+    "./search/opensearch/endpoint": {
+      "types": "./dist/search/opensearch/endpoint.d.ts",
+      "import": "./dist/search/opensearch/endpoint.js"
     },
-    "./vectordb/opensearch/search-after": {
-      "types": "./dist/vectordb/opensearch/search-after.d.ts",
-      "import": "./dist/vectordb/opensearch/search-after.js"
+    "./search/opensearch/search-after": {
+      "types": "./dist/search/opensearch/search-after.d.ts",
+      "import": "./dist/search/opensearch/search-after.js"
     },
     "./kubernetes/port-forward": {
       "types": "./dist/kubernetes/port-forward.d.ts",
@@ -200,6 +212,7 @@
     "@redis/client": "6.1.0",
     "@smithy/core": "3.34.1",
     "@smithy/node-http-handler": "4.12.1",
+    "@volcengine/apmplusserver": "1.0.6",
     "js-yaml": "4.3.2",
     "mysql2": "3.23.1",
     "node-fetch": "2.7.0",

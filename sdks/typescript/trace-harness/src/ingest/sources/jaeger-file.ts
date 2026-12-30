@@ -1,3 +1,4 @@
+import { matches, projectSpan } from "./projection";
 import { createReadStream } from "node:fs";
 import { appendFile, mkdir, mkdtemp, opendir, readFile, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,14 +17,6 @@ async function* lines(path: string): AsyncIterable<string> {
   try { for await (const line of reader) if (line.trim()) yield line; }
   finally { reader.close(); stream.destroy(); }
 }
-function matches(span: NormSpan, query: SpanQuery): boolean {
-  return (!query.error_only || span.has_error) && (!query.service || span.service === query.service)
-    && (query.since_ms === undefined || span.start_ms >= query.since_ms)
-    && (query.until_ms === undefined || span.start_ms < query.until_ms)
-    && (!query.operation_names || query.operation_names.includes(span.name))
-    && Object.entries(query.attr_eq ?? {}).every(([key, value]) => Object.hasOwn(span.attrs, key) && String(span.attrs[key]) === value);
-}
-
 /** Index JSONL one record at a time. UI JSON is parsed once, then released after indexing.
  * A retained indexDir allows reuse when the input file's identity has not changed.
  */
@@ -114,15 +107,6 @@ export class JaegerFileSource implements Source {
     }
     for (const item of selected) { this.#check(signal); yield item.id; }
   }
-  #project(span: NormSpan, fields: readonly string[] | null): NormSpan {
-    const projected = cloneSpan(span);
-    if (fields !== null) {
-      for (const name of Object.keys(projected.attrs)) if (!fields.includes(name)) delete projected.attrs[name];
-      projected.raw.tags = Object.entries(projected.attrs).map(([key, value]) => ({ key, value }));
-    }
-    projected.loaded_fields = fields;
-    return projected;
-  }
   async fetch(traceId: string, fields: readonly string[], signal?: AbortSignal): Promise<Map<string, NormSpan>> {
     const path = await this.#ensure(signal), store = new EvidenceStore(join(path, "spans"));
     const result = new Map<string, NormSpan>();
@@ -132,7 +116,7 @@ export class JaegerFileSource implements Source {
         const ref = JSON.parse(line);
         const span = await store.get<NormSpan>(JSON.stringify([traceId, ref.span]));
         if (!span) throw new EvidenceMissing(`indexed evidence missing: ${traceId}/${ref.span}`);
-        result.set(span.span_id, this.#project(span, fields));
+        result.set(span.span_id, projectSpan(span, fields));
       }
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     return result;
@@ -144,7 +128,7 @@ export class JaegerFileSource implements Source {
       this.#check(signal);
       const span = await store.get<NormSpan>(JSON.stringify([ref.trace_id, ref.span_id]));
       if (span && (!ref.index || ref.index === span.storage_index) && (!ref.document_id || ref.document_id === span.storage_id)) {
-        result.set(ref.span_id, this.#project(span, fields));
+        result.set(ref.span_id, projectSpan(span, fields));
       }
     }
     return result;

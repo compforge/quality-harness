@@ -144,4 +144,4 @@ from `harness_toolbox.metric`; Prometheus-compatible query APIs use
 MetricDB backend behavior lives under `metricdb/prometheus` and `metricdb/victoriametrics`.
 Both use the same bounded HTTP access and return `MetricDBResult`; `is_partial=None` means
 no completeness flag was provided. Partial results retain samples and also carry a warning.
-OpenSearch access is under `harness_toolbox.vectordb.opensearch`, retaining its native API.
+OpenSearch access is under `harness_toolbox.search.opensearch`, retaining its native API.

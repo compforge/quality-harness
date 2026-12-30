@@ -118,9 +118,17 @@ export class OpenSearchEngine implements OpenSearchReadApi {
     return Number(response.body.count ?? 0);
   }
 
-  async search(index: string, body: SearchQuery): Promise<SearchResult> {
-    const response = await this.#run(() => this.client.search({ index, body }));
-    return response.body;
+  async search(index: string, body: SearchQuery, signal?: AbortSignal): Promise<SearchResult> {
+    signal?.throwIfAborted();
+    const request = this.#run(() => this.client.search({ index, body }));
+    try {
+      return (await (signal ? raceSignal(request, signal) : request)).body;
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw error;
+    } finally {
+      if (signal?.aborted) request.abort?.();
+    }
   }
 
   async request(path: string, query?: SearchQuery): Promise<unknown> {
@@ -272,7 +280,7 @@ export class OpenSearchClient implements ManagedClient, OpenSearchReadApi {
     return pending;
   }
   count(index: string, query: SearchQuery) { return this.#run(engine => engine.count(index, query)); }
-  search(index: string, body: SearchQuery) { return this.#run(engine => engine.search(index, body)); }
+  search(index: string, body: SearchQuery, signal?: AbortSignal) { return this.#run(engine => engine.search(index, body, signal)); }
   request(path: string, query?: SearchQuery) { return this.#run(engine => engine.request(path, query)); }
   ping() { return this.#run(engine => engine.ping()); }
   close(): Promise<void> { return this.dispose(); }

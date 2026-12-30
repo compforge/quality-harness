@@ -9,6 +9,8 @@ Source → normalized spans → Nodes → Measurer → Measurement
                                   → buildView → render
 ```
 
+For Jaeger on OpenSearch or APMPlus, see [TraceDB snapshots](docs/loading.md#tracedb-snapshots).
+
 Measurements describe what happened under a declared calculation convention. Detectors apply
 chosen rules and expectations, using facts and Measurements as inputs. A View selects and organizes
 existing data; rendering changes its format. Neither stage fetches evidence or runs analysis.

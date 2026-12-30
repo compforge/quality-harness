@@ -465,7 +465,7 @@ source = { editable = "common" }
 
 [[package]]
 name = "harness-toolbox"
-version = "0.11.6"
+version = "0.12.0"
 source = { editable = "toolbox" }
 dependencies = [
     { name = "harness-common" },
@@ -1088,7 +1088,7 @@ wheels = [
 
 [[package]]
 name = "quality-harness"
-version = "0.17.3"
+version = "0.17.4"
 source = { editable = "." }
 dependencies = [
     { name = "compforge-agent-ledger" },
