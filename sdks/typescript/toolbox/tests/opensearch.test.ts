@@ -206,6 +206,24 @@ test("OpenSearch caller cancellation aborts the SDK request and preserves the ca
   await engine.close();
 });
 
+test("OpenSearch count rejects incomplete results and cancels the driver request", async () => {
+  let aborted = 0;
+  const stalled = Object.assign(new Promise<{ body: { count: number } }>(() => {}), { abort: () => { aborted++; } });
+  let calls = 0;
+  const engine = new OpenSearchEngine({ node: "http://search:9200", auth: {} }, {
+    ping: async () => {}, close: async () => {}, search: async () => ({ body: {} }),
+    count: () => ++calls === 1 ? Promise.resolve({ body: { count: 0, _shards: { failed: 1 } } }) : stalled,
+  });
+  await expect(engine.count("spans", {})).rejects.toMatchObject({ kind: "invalid_response" });
+  const controller = new AbortController();
+  const count = engine.count("spans", {}, controller.signal);
+  const reason = new Error("stop counting");
+  controller.abort(reason);
+  await expect(count).rejects.toBe(reason);
+  expect(aborted).toBe(1);
+  await engine.close();
+});
+
 test("OpenSearch error diagnostics preserve safe cause codes and status without payloads", () => {
   const error = Object.assign(new Error("password=private"), { meta: { statusCode: 403, body: "private" },
     cause: Object.assign(new Error("private"), { code: "ECONNRESET" }) });
