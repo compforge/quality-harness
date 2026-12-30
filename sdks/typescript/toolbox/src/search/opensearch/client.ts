@@ -41,7 +41,7 @@ export interface OpenSearchOptions {
 }
 
 export interface OpenSearchClientApi {
-  count(params: Record<string, unknown>): Promise<{ body: { count: number } }>;
+  count(params: Record<string, unknown>): Promise<{ body: { count: number; _shards?: { failed: number } } }>;
   search(params: Record<string, unknown>): Promise<{ body: SearchResult }>;
   ping(params?: Record<string, unknown>, options?: { requestTimeout?: number }): Promise<unknown> & { abort?(): void };
   transport?: {
@@ -113,14 +113,21 @@ export class OpenSearchEngine implements OpenSearchReadApi {
     return request;
   }
 
-  async count(index: string, query: SearchQuery): Promise<number> {
-    const response = await this.#run(() => this.client.count({ index, body: { query } }));
-    return Number(response.body.count ?? 0);
+  async count(index: string, query: SearchQuery, signal?: AbortSignal): Promise<number> {
+    const { count, _shards } = await this.#read(() => this.client.count({ index, body: { query } }), signal);
+    if (!Number.isSafeInteger(count) || count < 0 || (_shards?.failed ?? 0) > 0) {
+      throw new ToolboxError("Invalid or incomplete OpenSearch count", { kind: "invalid_response" });
+    }
+    return count;
   }
 
-  async search(index: string, body: SearchQuery, signal?: AbortSignal): Promise<SearchResult> {
+  search(index: string, body: SearchQuery, signal?: AbortSignal): Promise<SearchResult> {
+    return this.#read(() => this.client.search({ index, body }), signal);
+  }
+
+  async #read<T>(start: () => Promise<{ body: T }>, signal?: AbortSignal): Promise<T> {
     signal?.throwIfAborted();
-    const request = this.#run(() => this.client.search({ index, body }));
+    const request = this.#run(start);
     try {
       return (await (signal ? raceSignal(request, signal) : request)).body;
     } catch (error) {
@@ -279,7 +286,7 @@ export class OpenSearchClient implements ManagedClient, OpenSearchReadApi {
     void pending.then(() => this.#operations.delete(pending), () => this.#operations.delete(pending));
     return pending;
   }
-  count(index: string, query: SearchQuery) { return this.#run(engine => engine.count(index, query)); }
+  count(index: string, query: SearchQuery, signal?: AbortSignal) { return this.#run(engine => engine.count(index, query, signal)); }
   search(index: string, body: SearchQuery, signal?: AbortSignal) { return this.#run(engine => engine.search(index, body, signal)); }
   request(path: string, query?: SearchQuery) { return this.#run(engine => engine.request(path, query)); }
   ping() { return this.#run(engine => engine.ping()); }

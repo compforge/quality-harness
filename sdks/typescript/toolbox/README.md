@@ -715,6 +715,25 @@ try {
 }
 ```
 
+For a large Jaeger export, use the same selection for an optional count and the page iterator.
+Omit `spanId` to read the entire trace. When present, both IDs are filtered by the server.
+The caller controls the time budget, page size and persistence of each validated page.
+
+```ts
+const selection = { traceId, spanId };
+const expected = await jaeger.countSpans(selection, signal);
+let written = 0;
+for await (const page of jaeger.spanPages({ ...selection, pageSize: 1000 }, signal)) {
+  await writeSpans(page);
+  written += page.length;
+}
+```
+
+The iterator fetches the next page on demand. An error or cancellation leaves previously
+written pages with the caller. A live index can change between requests, so a mismatch
+between `written` and `expected` indicates incomplete or changed coverage. Matching counts
+alone cannot guarantee a consistent snapshot.
+
 Supply a read-only SDK credential provider and the endpoint for the authorized region.
 `projectName` only filters ListSpan. GetTraceDetail accepts a Trace ID and a time hint in Unix
 seconds. The default hint is zero. Set a hint only when the observation time is reliable.

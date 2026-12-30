@@ -43,7 +43,11 @@ TypeScript 的 `TraceDBReader` 面向两种查询。
 - `getTrace` 读取一个已知 Trace ID，返回带有后端类型、截断标志和 Span 列表的可序列化快照。
   标签查询的过滤范围只约束候选选择。详情读取必须在已授权的客户端范围内执行。
 
-`JaegerReader` 借用 Search 客户端，按 Jaeger 映射构造查询并用 search_after 分页。
+`JaegerReader` 借用 Search 客户端，按 Jaeger 映射构造查询并用 `search_after` 分页。
+大批量导出可用 Jaeger 专有的 `countSpans` 和 `spanPages`。两者按同一个 Trace ID 和可选的
+Span ID 在服务端过滤。调用方指定每页大小，逐页持久化原始记录，并在中断时保留已写入的证据。
+计数与下载各自读取实时索引，条数不符表明覆盖有变化，条数相同也不能保证快照一致。
+
 `APMPlusReader` 借用火山引擎官方 SDK 客户端，依次读取 ListSpan 页，按需调用 GetTraceDetail。
 宿主负责地域、权限、连接池、并发和总预算。两个读取器都不关闭借用的客户端。
 Trace Harness 从单次快照构建 `TraceDBSource`，按真实父子关系分析并报告覆盖缺口。

@@ -90,6 +90,72 @@ test("Jaeger translates nested tags and pages by the last sort tuple through an 
   await expect(reader.getTrace(request, AbortSignal.abort(new Error("stop")))).rejects.toThrow("stop");
 });
 
+function jaegerHit(spanID: string, traceID = "trace") {
+  return { _source: { traceID, spanID, operationName: "request" }, sort: [123, traceID, spanID] };
+}
+
+test("Jaeger count and pages share an exact server-side trace and span selection", async () => {
+  const selection = { traceId: "trace", spanId: "child" };
+  const query = { bool: { filter: [{ term: { traceID: "trace" } }, { term: { spanID: "child" } }] } };
+  const { signal } = new AbortController();
+  const reader = new JaegerReader({
+    async count(index, body, received) {
+      expect([index, body]).toEqual(["spans", query]);
+      expect(received).toBe(signal);
+      return 1;
+    },
+    async search(index, body, received) {
+      expect(index).toBe("spans");
+      expect(body).toMatchObject({ query, size: 20 });
+      expect(received).toBe(signal);
+      return { hits: { hits: [jaegerHit("child")] } };
+    },
+  }, "spans");
+  expect(await reader.countSpans(selection, signal)).toBe(1);
+  const pages = reader.spanPages({ ...selection, pageSize: 20 }, signal);
+  expect((await pages.next()).value).toEqual([jaegerHit("child")._source]);
+  expect((await pages.next()).done).toBe(true);
+});
+
+// @case id=jaeger_export_partial,desc=`Later page fails`,expect=`Previously yielded evidence remains usable`
+test("Jaeger streams on demand and rejects a whole page containing a foreign trace", async () => {
+  const requests: Record<string, unknown>[] = [];
+  const reader = new JaegerReader({
+    async count() { throw new Error("no implicit count"); },
+    async search(_index, body) {
+      requests.push(body);
+      return { hits: { hits: body.search_after
+        ? [jaegerHit("c"), jaegerHit("d", "other")] : [jaegerHit("a"), jaegerHit("b")] } };
+    },
+  }, "spans");
+  const pages = reader.spanPages({ traceId: "trace", pageSize: 2 });
+  const first = await pages.next();
+  expect(requests).toHaveLength(1);
+  await expect(pages.next()).rejects.toMatchObject({ kind: "invalid_response" });
+  expect(requests[1]).toMatchObject({ search_after: [123, "trace", "b"] });
+  expect(first.value).toEqual([jaegerHit("a")._source, jaegerHit("b")._source]);
+});
+
+test("Jaeger rejects empty filters and stops between pages without another request", async () => {
+  const controller = new AbortController();
+  let reads = 0;
+  const reader = new JaegerReader({
+    async count() { throw new Error("unexpected count"); },
+    async search() { reads++; return { hits: { hits: [jaegerHit("a")] } }; },
+  }, "spans");
+  const selection = { traceId: "trace", pageSize: 1 };
+  await expect(reader.countSpans({ ...selection, spanId: " " })).rejects.toMatchObject({ kind: "invalid_argument" });
+  await expect(reader.spanPages({ ...selection, pageSize: 0 }).next()).rejects.toMatchObject({ kind: "invalid_argument" });
+  expect(reads).toBe(0);
+  await expect(reader.spanPages({ ...selection, spanId: "b" }).next()).rejects.toMatchObject({ kind: "invalid_response" });
+  const pages = reader.spanPages(selection, controller.signal);
+  await pages.next();
+  const reason = new Error("cancel export");
+  controller.abort(reason);
+  await expect(pages.next()).rejects.toBe(reason);
+  await expect(reader.countSpans(selection, controller.signal)).rejects.toBe(reason);
+  expect(reads).toBe(2);
+});
 
 test("SDK timeout stops a stalled read even when a handler ignores cancellation", async () => {
   const { reader, requests } = sdk(() => new Promise(() => {}), 200, 30);

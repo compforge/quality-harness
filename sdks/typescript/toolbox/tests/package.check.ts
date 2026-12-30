@@ -259,7 +259,8 @@ test("published OpenSearch entry falls back and does not replay reads on a reuse
       import { openOpenSearch } from '@compforge/harness-toolbox/search/opensearch';
       import { JaegerReader } from '@compforge/harness-toolbox/tracedb/jaeger';
       import { APMPlusReader } from '@compforge/harness-toolbox/tracedb/apmplus';
-      assert.equal(typeof JaegerReader, 'function');
+      assert.equal(typeof JaegerReader.prototype.countSpans, 'function');
+      assert.equal(typeof JaegerReader.prototype.spanPages, 'function');
       assert.equal(typeof APMPlusReader, 'function');
       import { DirectTransport, Transport } from '@compforge/harness-toolbox/transport';
       let queries = 0, connects = 0;
