@@ -36,7 +36,11 @@ Python 的 `harness_toolbox.search.opensearch` 和 TypeScript 的
 
 ## TraceDB
 
-TypeScript 的 `TraceDBReader` 面向两种查询。
+TypeScript 的 `TraceDataSource` 使用 Common 的 `DataSource<TraceDBClient>` 契约。
+消费方解析 Trace 存储和访问配置，再通过 `ClientManager` 获取拥有 reader 的 Client。Client
+负责初始化和释放所拥有的资源，借用的依赖由根执行管理。
+
+`TraceDBReader` 面向两种查询。
 
 - `listSpans` 在左闭右开的 Unix 秒窗口按标签筛选，返回 Trace ID、Span ID、开始时间和截断标志。
   同一个 Trace 可以命中多次，调用方按目标和 Trace ID 合并下载，保留各次命中的来源。
