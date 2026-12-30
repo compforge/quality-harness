@@ -250,9 +250,6 @@ test("published OpenSearch entry falls back and does not replay reads on a reuse
     const link = join(root, "node_modules/@opensearch-project/opensearch");
     mkdirSync(dirname(link), { recursive: true });
     symlinkSync(dirname(require.resolve("@opensearch-project/opensearch/package.json")), link, "dir");
-    const sdk = join(root, "node_modules/@volcengine/apmplusserver");
-    mkdirSync(dirname(sdk), { recursive: true });
-    symlinkSync(dirname(require.resolve("@volcengine/apmplusserver/package.json")), sdk, "dir");
     const result = spawnSync("node", ["--input-type=module", "-e", `
       import assert from 'node:assert/strict';
       import { createServer } from 'node:http';

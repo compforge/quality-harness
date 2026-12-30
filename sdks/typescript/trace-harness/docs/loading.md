@@ -115,7 +115,7 @@ for await (const analysis of session.trees(dataset)) {
 
 This example preserves one node per physical span. Supply your own specs to group spans.
 Keep `source.coverage` with the report. A successful uncapped Jaeger scan with all parents present
-covers the observed query. APMPlus summaries leave coverage unknown even when counts agree.
+covers the observed query. APMPlus coverage stays unknown because a TLS search only observes a bounded log window.
 A missing parent, count mismatch or limit makes the observation partial. Empty snapshots select
 no trace. Duplicate IDs and parent cycles fail before assembly. Selection and detail reads never
 contact either backend. The caller budgets the snapshot itself separately from Session projections.

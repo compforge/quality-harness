@@ -1,65 +1,82 @@
 import { expect, test } from "bun:test";
-import { APMPLUSSERVERClient } from "@volcengine/apmplusserver";
-import { APMPlusReader } from "../src/tracedb/apmplus";
+import { APMPlusReader, type TLSSearchClient } from "../src/tracedb/apmplus";
 import { JaegerReader } from "../src/tracedb/jaeger";
 import type { SearchEngine } from "../src/search/opensearch/types";
 
 const request = { traceId: "trace", maxSpans: 1 };
 const window = { start: 2, end: 5, tags: { "test.id": "demo" }, limit: 100 };
 
-function sdk(result: unknown, status = 200, timeoutMs = 5000) {
-  const requests: Array<{ url: string; body: unknown; timeout?: number; signal?: AbortSignal }> = [];
-  const client = new APMPLUSSERVERClient({
-    region: "cn-beijing", host: "apmplus-server.cn-beijing.volcengineapi.com",
-    accessKeyId: "fixture", secretAccessKey: "fixture", autoRetry: false,
-    requestHandler: {
-      async request<T>({ url, data, timeout, signal }: { url: string; data?: unknown; timeout?: number; signal?: AbortSignal }) {
-        requests.push({ url, body: data, timeout, signal });
-        const payload = typeof result === "function" ? await result(requests.length, signal) : result;
-        return { status, statusText: "fixture", headers: {}, data: { Result: payload } as T };
-      },
-    },
-  });
-  return { requests, reader: new APMPlusReader(client, { timeoutMs, projectName: "demo" }) };
+const span = { trace_id: "trace", span_id: "s", parent_span_id: "0000000000000000",
+  start_time: "2000123000", duration: "74000", service: "demo", operation_name: "model",
+  status: "1", attributes: JSON.stringify({ "test.id": "demo", "gen_ai.usage.input_tokens": "23",
+    "gen_ai.usage.output_tokens": 4, "gen_ai.input.messages": "private" }), events: "private" };
+const last = { ResultStatus: "complete", ListOver: true, Logs: [span] };
+
+function sdk(search: TLSSearchClient["SearchLogs"], timeoutMs = 5000) {
+  const requests: Parameters<TLSSearchClient["SearchLogs"]>[] = [];
+  const reader = new APMPlusReader({
+    SearchLogs(...args) { requests.push(args); return search(...args); },
+  }, { timeoutMs, topicId: "example" });
+  return { requests, reader };
 }
 
-test("SDK uses the supplied region and time hint and projects only allowed fields", async () => {
-  const raw = { SpanId: "s", StartTimeMicrosecond: 2000123, DurationMicroseconds: 200,
-    ErrorInfoList: [{ ErrorMessage: "private" }], EventList: [{ Tags: "private" }], GenAIInput: "private" };
-  const { reader, requests } = sdk({ Trace: { TraceId: "trace", SpanList: [raw, { ...raw, SpanId: "x" }] },
-    Summary: { SpanNums: 2 } });
-  const snapshot = await reader.getTrace({ ...request, suggestTime: 2 });
-  expect(requests[0].url).toContain("apmplus-server.cn-beijing.volcengineapi.com/?Action=GetTraceDetail");
-  expect(requests[0].body).toEqual({ TraceId: "trace", SuggestTime: 2 });
-  expect(requests[0].timeout).toBe(5000);
-  expect(snapshot).toMatchObject({ kind: "apmplus", reportedCount: 2, truncated: true });
+// @case id=tls_trace_projection,desc=`Nanosecond TLS records contain model bodies`,expect=`Only timing and allowed metadata survive`
+test("TLS scopes trace retrieval to the topic, time hint and exact ID", async () => {
+  const { reader, requests } = sdk(async () => ({ ...last, Logs: [
+    { trace_id: "other" }, { ...span, start_time: "1700000000000001999" }, { ...span, span_id: "x" },
+  ] }));
+  const snapshot = await reader.getTrace({ ...request, suggestTime: 1700000000 });
+  expect(requests[0][0]).toEqual({ TopicId: "example", StartTime: 1699996400000, EndTime: 1700003600000,
+    Query: 'trace_id:"trace"', Limit: 2, HighLight: false, Sort: "asc" });
+  expect(requests[0][1].timeout).toBe(5000);
+  expect(snapshot).toMatchObject({ kind: "apmplus", truncated: true });
   expect(snapshot.spans).toHaveLength(1);
-  expect(snapshot.spans[0]).toMatchObject({ error: true });
+  expect(snapshot.spans[0]).toMatchObject({ SpanId: "s", ServiceName: "demo", OperationName: "model",
+    StartTimeMicrosecond: 1700000000000001, DurationMicroseconds: 74, InputTokens: 23, OutputTokens: 4, error: true });
   expect(JSON.stringify(snapshot)).not.toContain("private");
 });
 
-test("ListSpan propagates filters and offsets, limits discovery and does not return tag bodies", async () => {
-  const { reader, requests } = sdk((n: number) => ({ SpanList: Array.from({ length: n === 1 ? 100 : 1 },
-    (_, i) => ({ TraceId: "t", SpanId: String(i + n * 100), StartTimeMillisecond: 2500, Tags: { secret: "private" } })) }));
-  const page = await reader.listSpans(window);
-  expect(requests[0].body).toMatchObject({ TagFilters: [{ Key: "test.id", Values: ["demo"] }],
-    ProjectName: "demo", StartTime: 2, EndTime: 5, Offset: 0, Limit: 100 });
-  expect(requests[1].body).toMatchObject({ Offset: 100, Limit: 1 });
-  expect(page.matches).toHaveLength(100);
-  expect(page.truncated).toBe(true);
-  expect(JSON.stringify(page)).not.toContain("private");
+test("TLS discovery follows short pages and checks exact tags and the span window after export", async () => {
+  const attrs = { "test.id": "demo", tenant: "42" };
+  const hit = { ...span, attributes: attrs };
+  const { reader, requests } = sdk(async ({ Context }) => Context ? { ...last, Logs: [hit] } :
+    { ListOver: false, Context: "next", Logs: [span, { ...hit, attributes: { ...attrs, tenant: "420" } },
+      { ...hit, start_time: "5000000000" }] });
+  const page = await reader.listSpans({ ...window, tags: attrs, limit: 1 });
+  expect(requests[0][0]).toMatchObject({ Query: 'attributes.test.id:"demo" AND attributes.tenant:"42"',
+    TopicId: "example", StartTime: 2000, EndTime: 3605000, Limit: 2 });
+  expect(requests[1][0]).toEqual({ ...requests[0][0], Context: "next" });
+  expect(page).toEqual({ matches: [{ traceId: "trace", spanId: "s", startMs: 2000.123 }], truncated: false });
 });
 
-test("missing, denied, malformed and canceled reads are distinct", async () => {
-  expect((await sdk({ Msg: "No data was found in the query" }).reader.getTrace(request)).spans).toEqual([]);
-  await expect(sdk({ Trace: { TraceId: "other", SpanList: [] } }).reader.getTrace(request))
-    .rejects.toMatchObject({ kind: "invalid_response" });
-  await expect(sdk({}, 403).reader.getTrace(request)).rejects.toMatchObject({ kind: "permission_denied" });
+test("TLS detects extra hits and incomplete results independently of page hit counts", async () => {
+  const { reader, requests } = sdk(async ({ Context }) => Context ? last :
+    { ...last, HitCount: 1, ListOver: false, Context: "next" });
+  expect((await reader.listSpans({ ...window, limit: 1 })).truncated).toBe(true);
+  expect(requests).toHaveLength(2);
+  const partial = sdk(async () => ({ ...last, ResultStatus: "incomplete" }));
+  expect((await partial.reader.getTrace(request)).truncated).toBe(true);
+  const empty = sdk(async () => ({ ...last, Logs: [] }));
+  expect(await empty.reader.getTrace(request)).toMatchObject({ spans: [], truncated: false });
+  const { StartTime, EndTime } = empty.requests[0][0];
+  expect(EndTime - StartTime).toBe(86400000);
+});
+
+test("TLS rejects malformed pages, unsafe queries, and distinguishes auth errors and cancellation", async () => {
+  for (const page of [{}, { ...last, ListOver: false, Context: "stalled", Logs: [] },
+    { ...last, Logs: [{ ...span, parent_span_id: 42 }] },
+    { ...last, Logs: [{ ...span, duration: "-1" }] }, { ...last, Logs: [{ ...span, attributes: "{" }] }]) {
+    await expect(sdk(async () => page).reader.getTrace(request)).rejects.toMatchObject({ kind: "invalid_response" });
+  }
+  await expect(sdk(async () => { throw { response: { status: 403 } }; }).reader.getTrace(request))
+    .rejects.toMatchObject({ kind: "permission_denied" });
   const controller = new AbortController();
-  const { reader, requests } = sdk(() => { controller.abort(new Error("stop")); return {}; });
+  const { reader, requests } = sdk(async () => { controller.abort(new Error("stop")); return last; });
   await expect(reader.getTrace(request, controller.signal)).rejects.toThrow("stop");
-  expect(requests[0].signal?.aborted).toBe(true);
+  expect(requests[0][1].signal.aborted).toBe(true);
   await expect(reader.listSpans({ ...window, end: 1 })).rejects.toMatchObject({ kind: "invalid_argument" });
+  await expect(reader.listSpans({ ...window, tags: { "x | x": "v" } })).rejects.toMatchObject({ kind: "invalid_argument" });
+  await expect(reader.getTrace({ ...request, traceId: 'x" OR *' })).rejects.toMatchObject({ kind: "invalid_argument" });
   expect(requests).toHaveLength(1);
 });
 
@@ -157,8 +174,8 @@ test("Jaeger rejects empty filters and stops between pages without another reque
   expect(reads).toBe(2);
 });
 
-test("SDK timeout stops a stalled read even when a handler ignores cancellation", async () => {
-  const { reader, requests } = sdk(() => new Promise(() => {}), 200, 30);
+test("TLS timeout stops a stalled read even when a handler ignores cancellation", async () => {
+  const { reader, requests } = sdk(() => new Promise(() => {}), 30);
   await expect(reader.getTrace(request)).rejects.toMatchObject({ kind: "timeout" });
-  expect(requests[0].signal?.aborted).toBe(true);
+  expect(requests[0][1].signal.aborted).toBe(true);
 });
