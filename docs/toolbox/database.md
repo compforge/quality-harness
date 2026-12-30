@@ -28,8 +28,24 @@ MySQL 位于 TypeScript `@compforge/harness-toolbox/db/mysql` 与 Python
 Redis 属于 key-value database（键值数据库），也常称为 in-memory data store。
 这些调整仅归组目录，保留原有客户端 API 和行为，不引入统一 DB/KV adapter 或旧路径别名。
 
-## VectorDB 后端目录
+## Search
 
-OpenSearch 实现位于 Python `harness_toolbox.vectordb.opensearch` 与 TypeScript
-`@compforge/harness-toolbox/vectordb/opensearch`。这是目录归组，保留现有原生查询、health、
-snapshot 和 analysis 行为；尚未定义跨后端 VectorDB 契约，也不改变 OpenSearch 的日志检索用途。
+Python 的 `harness_toolbox.search.opensearch` 和 TypeScript 的
+`@compforge/harness-toolbox/search/opensearch` 提供原生 OpenSearch 访问。
+索引、查询 DSL、连接和集群健康探测可独立使用。
+
+## TraceDB
+
+TypeScript 的 `TraceDBReader` 面向两种查询。
+
+- `listSpans` 在左闭右开的 Unix 秒窗口按标签筛选，返回 Trace ID、Span ID、开始时间和截断标志。
+  同一个 Trace 可以命中多次，调用方按目标和 Trace ID 合并下载，保留各次命中的来源。
+- `getTrace` 读取一个已知 Trace ID，返回带有后端类型、截断标志和 Span 列表的可序列化快照。
+  标签查询的过滤范围只约束候选选择。详情读取必须在已授权的客户端范围内执行。
+
+`JaegerReader` 借用 Search 客户端，按 Jaeger 映射构造查询并用 search_after 分页。
+`APMPlusReader` 借用火山引擎官方 SDK 客户端，依次读取 ListSpan 页，按需调用 GetTraceDetail。
+宿主负责地域、权限、连接池、并发和总预算。两个读取器都不关闭借用的客户端。
+Trace Harness 从单次快照构建 `TraceDBSource`，按真实父子关系分析并报告覆盖缺口。
+参见 [Toolbox 示例](../../sdks/typescript/toolbox/README.md#tracedb) 和
+[离线分析](../../sdks/typescript/trace-harness/docs/loading.md#tracedb-snapshots)。

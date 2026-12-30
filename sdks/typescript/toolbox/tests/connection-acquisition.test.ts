@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 import type { Connection } from "mysql2/promise";
 import { MysqlClient, MysqlDatabase } from "../src/db/mysql";
-import { OpenSearchClient } from "../src/vectordb/opensearch";
+import { OpenSearchClient } from "../src/search/opensearch";
 import { RedisClient, RedisAccess, type RedisManagedConnection } from "../src/kv/redis";
 import type { Client } from "../src/client";
 import type { TcpPath } from "../src/transport";

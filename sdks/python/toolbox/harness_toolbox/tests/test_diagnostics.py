@@ -21,6 +21,7 @@ from harness_toolbox.errors import (
     OpenSearchError,
     OpenSearchRequestError,
 )
+from harness_toolbox.search.opensearch import OpenSearchDataSource, OpenSearchTarget
 from harness_toolbox.transport import (
     ConnectionSource,
     DirectTransport,
@@ -29,7 +30,6 @@ from harness_toolbox.transport import (
     PodPythonTransport,
     PortForwardTransport,
 )
-from harness_toolbox.vectordb.opensearch import OpenSearchDataSource, OpenSearchTarget
 
 
 @pytest.mark.parametrize(

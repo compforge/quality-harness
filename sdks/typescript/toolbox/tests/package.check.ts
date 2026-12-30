@@ -34,10 +34,10 @@ test("published lifecycle and transport entries run in Node without protocol dri
         body:new TextEncoder().encode(JSON.stringify({status:'success',isPartial:true,
           data:{resultType:'vector',result:[]}}))})},{url:'http://metrics',kind:'victoriametrics'});
       assert.equal((await metricdb.query('up',123.456)).isPartial,true);
-      import { probeOpenSearchHealth, groupOpenSearchObservations, analyzeOpenSearch } from '@compforge/harness-toolbox/vectordb/opensearch/health';
+      import { probeOpenSearchHealth, groupOpenSearchObservations, analyzeOpenSearch } from '@compforge/harness-toolbox/search/opensearch/health';
       assert.equal(typeof probeOpenSearchHealth, 'function');
       assert.deepEqual(analyzeOpenSearch(groupOpenSearchObservations([])), []);
-      for (const path of ['mysql', 'redis', 'vectordb/opensearch/snapshot', 'vectordb/opensearch/analysis', 'vectordb/opensearch/health/model', 's3/probe']) {
+      for (const path of ['mysql', 'redis', 'search/opensearch/snapshot', 'search/opensearch/analysis', 'search/opensearch/health/model', 's3/probe']) {
         await assert.rejects(import('@compforge/harness-toolbox/' + path), {code:'ERR_PACKAGE_PATH_NOT_EXPORTED'});
       }
       import { inspectKubernetesEnvironment } from '@compforge/harness-toolbox/kubernetes/environment-inspection';
@@ -143,7 +143,7 @@ test("published S3 entry performs bounded signed reads through a mapped route in
     const result = spawnSync("node", ["--input-type=module", "-e", `
       import assert from 'node:assert/strict';
       import { probeS3ReadWrite } from '@compforge/harness-toolbox/s3';
-      import { probeOpenSearchHealth } from '@compforge/harness-toolbox/vectordb/opensearch/health';
+      import { probeOpenSearchHealth } from '@compforge/harness-toolbox/search/opensearch/health';
       assert.equal(typeof probeS3ReadWrite, 'function');
       const cancelled = await probeS3ReadWrite({bucket:'fixture',signal:AbortSignal.abort(),client:{},download:async()=>{throw Error('not reached')},cleanupTimeoutMs:100,presignExpiresInSeconds:60});
       assert.equal(cancelled.status,'cancelled');
@@ -250,10 +250,17 @@ test("published OpenSearch entry falls back and does not replay reads on a reuse
     const link = join(root, "node_modules/@opensearch-project/opensearch");
     mkdirSync(dirname(link), { recursive: true });
     symlinkSync(dirname(require.resolve("@opensearch-project/opensearch/package.json")), link, "dir");
+    const sdk = join(root, "node_modules/@volcengine/apmplusserver");
+    mkdirSync(dirname(sdk), { recursive: true });
+    symlinkSync(dirname(require.resolve("@volcengine/apmplusserver/package.json")), sdk, "dir");
     const result = spawnSync("node", ["--input-type=module", "-e", `
       import assert from 'node:assert/strict';
       import { createServer } from 'node:http';
-      import { openOpenSearch } from '@compforge/harness-toolbox/vectordb/opensearch';
+      import { openOpenSearch } from '@compforge/harness-toolbox/search/opensearch';
+      import { JaegerReader } from '@compforge/harness-toolbox/tracedb/jaeger';
+      import { APMPlusReader } from '@compforge/harness-toolbox/tracedb/apmplus';
+      assert.equal(typeof JaegerReader, 'function');
+      assert.equal(typeof APMPlusReader, 'function');
       import { DirectTransport, Transport } from '@compforge/harness-toolbox/transport';
       let queries = 0, connects = 0;
       const routes = [];

@@ -2,7 +2,7 @@ import { Transport as ManagedTransport } from "../src/transport";
 import { expect, test } from "bun:test";
 import { MysqlClient } from "../src/db/mysql";
 import { RedisClient, RedisAccess } from "../src/kv/redis";
-import { OpenSearchClient } from "../src/vectordb/opensearch";
+import { OpenSearchClient } from "../src/search/opensearch";
 import { KubernetesAccess } from "../src/kubernetes/access";
 import { DirectTransport, PodPythonTransport } from "../src/transport";
 import { clientKey } from "../src/datasource";

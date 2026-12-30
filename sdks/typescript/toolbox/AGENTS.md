@@ -24,7 +24,8 @@ toolbox/
 ├── src/file/            # 本机及 Pod 文件来源、有界读取与取消
 ├── src/db/mysql/          # MySQL 原生与 Pod 协议执行
 ├── src/kv/redis/           # Redis 连接与拓扑
-├── src/vectordb/opensearch/      # 访问；health 探测、snapshot 解析、analysis 纯分析
+├── src/search/opensearch/ # 原生检索、集群健康和容量分析
+├── src/tracedb/        # Jaeger 和 APMPlus 的 Span 检索及单条 Trace 快照
 ├── src/http/            # 有界 HTTP 请求、Host/TLS 身份与共享 HTTP handler
 ├── src/metricdb/      # 统一指标库访问；prometheus/、victoriametrics/ 封装后端差异
 ├── src/s3/              # S3-compatible 访问、分页与有界对象读写

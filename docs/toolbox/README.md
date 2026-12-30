@@ -8,7 +8,7 @@ Toolbox 提供可被测试、诊断和业务适配复用的协议 Client、Trans
 |---|---|
 | 检查地址、切换连接路径或复用隧道 | [连接与通道](transport.md) |
 | 查询资源、发现 Pod、读取 Secret 和计算资源用量 | [Kubernetes](kubernetes.md) |
-| 连接 MySQL、Redis、OpenSearch | [数据库与键值存储](database.md) |
+| 连接 MySQL、Redis、OpenSearch 或读取 Trace | [数据库与键值存储](database.md) |
 | 发送 HTTP 请求、访问对象存储 | [HTTP 与 S3](http.md) |
 | 分析 SDK 访问耗时、采集目标日志与指标 | [可观测性](observability.md) |
 | 限定一次读取的缓存范围或按组取文件 | [读取范围](#读取范围)、[文件数据源](#文件数据源) |
@@ -37,7 +37,7 @@ TypeScript 协议 Client 接收已解析配置或异步配置函数，以及一�
 
 | 概念 | 表达内容 | 示例 |
 |---|---|---|
-| 能力家族 | 消费方可依赖的能力接口或模块；配置需要分派家族时用 `type` | `db`、`vectordb`、`metricdb` |
+| 能力家族 | 消费方可依赖的能力接口或模块；配置需要分派家族时用 `type` | `db`、`search`、`metricdb`、`tracedb` |
 | `DataSource.kind` | 具体后端实现的稳定、非空标识 | `mysql`、`postgresql`、`opensearch`、`elasticsearch`、`milvus`、`prometheus`、`victoriametrics` |
 | source 身份 | 具体目标及访问上下文的等价范围 | 同为 MySQL 的两个数据库可以有不同 id |
 | `description` | 供人阅读的用途与数据范围 | 测试环境聊天服务数据库 |
@@ -51,8 +51,9 @@ Service 归属不能代替 kind。后端版本、访问参数与能力限制由�
 
 common 的 `DataSource.kind` 是开放字符串，不维护跨能力家族的封闭枚举。具体客户端可以将
 它收窄为当前支持的 kind 集合，遇到未支持的值显式失败。表中示例约定命名，不表示相应
-adapter 已实现；能力家族也不保证其下所有后端共享完整 API。当前 VectorDB 仅归组
-OpenSearch 原生实现，MetricDB 提供统一查询入口及 Prometheus / VictoriaMetrics adapter。
+adapter 已实现；能力家族也不保证其下所有后端共享完整 API。Search 提供 OpenSearch 原生查询和健康检查。
+MetricDB 统一访问 Prometheus 和 VictoriaMetrics。TypeScript 的 TraceDB 支持从 Jaeger 的 OpenSearch 索引
+或 APMPlus 读取 Span，详见[数据访问](database.md#tracedb)。
 
 例如 `type: metricdb, kind: victoriametrics` 分别表达能力家族与具体后端；两个 VM source
 可有相同 kind，却因租户、目标、凭据或访问路径不同而具有不同身份。`Operation.observes` 的
