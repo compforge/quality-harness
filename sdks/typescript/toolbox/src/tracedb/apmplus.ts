@@ -59,11 +59,23 @@ function micros(ns: unknown): number {
   return us;
 }
 
+// Select at the source so saved snapshots never contain raw headers, query strings or prompts.
+const diagnosticKeys = [
+  "server.address", "rpc.service", "rpc.method", "http.request.method", "http.response.status_code",
+  "error.type", "gen_ai.agent.id", "gen_ai.agent.name", "gen_ai.operation.name", "gen_ai.provider.name",
+  "gen_ai.request.model", "gen_ai.tool.name",
+];
+
 function project(row: Log): APMPlusSpan {
   const attrs = attributes(row.attributes);
   const duration = numeric(row.duration);
   if (duration === undefined || duration < 0) invalid("Invalid TLS span duration");
   const status = numeric(row.status);
+  const metadata: NonNullable<APMPlusSpan["Attributes"]> = {};
+  for (const key of diagnosticKeys) {
+    const value = attrs[key];
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") metadata[key] = value;
+  }
   const parent = row.parent_span_id;
   if (parent != null && typeof parent !== "string") invalid("Invalid TLS parent span ID");
   return {
@@ -72,6 +84,7 @@ function project(row: Log): APMPlusSpan {
     OperationName: optional(row.operation_name), ServiceName: optional(row.service),
     ServiceType: optional(row.service_type), CallServiceType: optional(row.call_service_type),
     SpanType: optional(row.span_type), Status: status, error: status === 1 || (status !== undefined && status >= 400),
+    Attributes: metadata,
     GenAISpanKind: optional(attrs["gen_ai.span.kind"]),
     InputTokens: numeric(attrs["gen_ai.usage.input_tokens"]),
     OutputTokens: numeric(attrs["gen_ai.usage.output_tokens"]),

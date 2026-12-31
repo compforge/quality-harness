@@ -29,6 +29,8 @@ export interface APMPlusSpan {
   CallServiceType?: string;
   SpanType?: string;
   Status?: number;
+  /** Scalar metadata selected at the reader boundary. Never copy a raw vendor attribute map here. */
+  Attributes?: Record<string, string | number | boolean>;
   GenAISpanKind?: string;
   InputTokens?: number;
   OutputTokens?: number;

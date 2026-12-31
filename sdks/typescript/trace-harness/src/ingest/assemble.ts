@@ -67,7 +67,7 @@ export function assemble(
     const spanIds = [primary.span_id, ...satelliteIds];
     const node = new Node({
       kind,
-      name: primary.name,
+      name: kindOf.get(primary.span_id)?.name?.(primary) ?? primary.name,
       value,
       primary_span_id: primary.span_id,
       span_ids: spanIds,

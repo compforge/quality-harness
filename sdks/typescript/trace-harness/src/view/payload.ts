@@ -26,6 +26,14 @@ function attrPayload(value: unknown): Record<string, unknown> {
   return { kind: "text", value: text };
 }
 
+// A status code can explain an empty error label without changing the recorded error or diagnostic findings.
+function displayError(context: TraceContext, node: Node): string {
+  if (!node.has_error) return "";
+  if (node.error_text) return node.error_text;
+  const code = context.spans.get(node.error_anchor)?.num("http.response.status_code");
+  return code !== undefined && Number.isInteger(code) && code >= 400 && code <= 599 ? "HTTP " + code : "";
+}
+
 export function displayPayload(
   context: TraceContext,
   display: DisplayNode,
@@ -64,7 +72,7 @@ export function displayPayload(
       start_ms: node.start_ms,
       duration_ms: Number(node.facts.wall_ms ?? node.duration_ms),
       has_error: node.has_error,
-      error: node.has_error ? node.error_text : "",
+      error: displayError(context, node),
       brief: display.brief.map((field) => `${field.label}=${field.value}`).join("  "),
       findings,
       facts: Object.fromEntries(

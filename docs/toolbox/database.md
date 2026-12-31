@@ -57,6 +57,9 @@ Span ID 在服务端过滤。调用方指定每页大小，逐页持久化原始
 详情按 `trace_id` 查时间提示前后各一小时，省略提示时查最近 24 小时。
 命中上限后还有匹配项或 TLS 返回部分结果时标记截断。单页命中数不能作为整条 Trace 的总数。
 宿主负责地域、权限、连接池、并发和总预算。两个读取器都不关闭借用的客户端。
+APMPlus 快照的 `Attributes` 只携带读取端明确选出的标量元数据，如服务、方法、Agent 名称和错误类型。
+自定义读取器也应在写入快照前筛选字段，排除请求头、原始 URL、消息和工具内容。
+`apmplus.status` 保留原始结果标记。HTTP 状态优先取 `http.response.status_code`，仅对 HTTP Span 回退到 100 至 599 的状态码。
 Trace Harness 从单次快照构建 `TraceDBSource`，按真实父子关系分析并报告覆盖缺口。
 参见 [Toolbox 示例](../../sdks/typescript/toolbox/README.md#tracedb) 和
 [离线分析](../../sdks/typescript/trace-harness/docs/loading.md#tracedb-snapshots)。

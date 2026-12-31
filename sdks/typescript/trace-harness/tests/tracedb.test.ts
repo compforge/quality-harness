@@ -63,3 +63,29 @@ test("Jaeger snapshots reuse normalization and preserve frozen attributes", asyn
   expect(observed.attrs.error).toBe(true);
   expect(observed.dur_ms).toBe(0.5);
 });
+
+test("projected metadata labels a node without changing the source operation or treating result flags as HTTP codes", async () => {
+  const source = new TraceDBSource(snapshot([
+    { ...root, Status: 0 },
+    { ...child, Status: 1, Attributes: { "rpc.method": "Submit", "http.response.status_code": "409", "error.type": "conflict" } },
+    { ...child, SpanId: "invalid", Status: 1, Attributes: { "http.response.status_code": "1" } },
+    { ...child, SpanId: "unmarked", Status: 0, Attributes: { "http.response.status_code": 503 } },
+  ]));
+  const h = new TraceHarness({ structureFields: ["rpc.method", "error.type", "http.response.status_code", "apmplus.status"],
+    specs: [{ kind: "call", matches: () => true, name: span => String(span.attr("rpc.method") ?? span.name) }] });
+  await using session = h.open(source);
+  await using lease = await session.tree(await session.select(), "t");
+  const trace = lease.analysis.trace;
+  expect(trace.spans.get("client")?.name).toBe("call");
+  expect(trace.spans.get("client")?.attrs).toMatchObject({ "apmplus.status": 1, "http.response.status_code": 409 });
+  expect(trace.nodes.find(n => n.node_id === "client")).toMatchObject({ name: "Submit", error_text: "conflict" });
+  for (const id of ["root", "invalid"]) expect(trace.spans.get(id)?.attr("http.response.status_code")).toBeUndefined();
+  expect(trace.spans.get("invalid")?.has_error).toBe(true);
+  expect(trace.spans.get("unmarked")?.has_error).toBe(true);
+  const analysis = await session.analyze(lease.analysis, { diagnosis: false, metrics: [] });
+  await session.prepareView(analysis, { full: true });
+  const rows = h.buildView(analysis, { scope: "trace" }).rows.items;
+  expect(rows).toContainEqual(expect.objectContaining({ node_id: "unmarked", error: "HTTP 503" }));
+  expect(trace.error_text("unmarked")).toBe("");
+  expect(trace.error_text("invalid")).toBe("");
+});

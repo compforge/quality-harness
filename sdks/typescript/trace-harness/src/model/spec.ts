@@ -9,6 +9,8 @@ export interface KindSpec {
   detail_facts?: readonly string[];
   matches(span: NormSpan): boolean;
   claims?(primary: NormSpan, candidates: NormSpan[]): Set<string>;
+  /** Label the analysis node while preserving the recorded operation on its source span. */
+  name?(primary: NormSpan): string;
   build?(primary: NormSpan, satellites: NormSpan[]): Record<string, unknown>;
   metrics?: Record<string, (node: Node) => number | undefined>;
   strategy?: Record<string, "ratio" | "topn">;
