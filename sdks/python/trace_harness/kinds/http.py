@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit
 
 from trace_harness.model.context import TraceContext
+from trace_harness.model.node import Node
 from trace_harness.model.span import NormSpan
 
 LLM_URL_MARKS = ("/chat/completions", "/embeddings", "/rerank")
@@ -47,8 +48,9 @@ def http_endpoint(span: NormSpan) -> tuple[str, str, str] | None:
         parts = urlsplit(url)
     except ValueError:
         return None
-    route = str(span.attr("http.route") or parts.path)
-    if not route:
+    route = str(span.attr("url.template", "http.route") or parts.path)
+    route = route.partition("?")[0].partition("#")[0]
+    if not route and not span.attr("server.address", "net.peer.name") and not response_type(span):
         return None
     # Action 风格 RPC 的路径相同但 API 不同；普通分页等参数不参与 API 身份。
     action = parse_qs(parts.query).get("Action")
@@ -62,31 +64,68 @@ def http_endpoint(span: NormSpan) -> tuple[str, str, str] | None:
     return str(method).upper(), target, route
 
 
-def _is_stream(span: NormSpan) -> bool:
-    for key in (
-        "http.request.header.accept",
-        "http.response.header.content-type",
-        "http.response.header.content_type",
+def _header(span: NormSpan, side: str, name: str):
+    key = f"http.{side}.header.{name}"
+    value = span.attr(key, key.replace("-", "_"))
+    if value is not None:
+        return value
+    headers = _object(span.attr(f"http.{side}.headers"))
+    return next((v for k, v in headers.items() if str(k).lower() == name), None)
+
+
+def response_type(span: NormSpan) -> str | None:
+    value = _header(span, "response", "content-type")
+    if isinstance(value, list) and len(value) == 1:
+        value = value[0]
+    if isinstance(value, str):
+        media = value.partition(";")[0].strip().lower()
+        if re.fullmatch(r"[a-z0-9!#$%&'*+.^_|~-]+/[a-z0-9!#$%&'*+.^_|~-]+", media):
+            return media
+    return None
+
+
+def http_response_facts(span: NormSpan) -> dict[str, str]:
+    media = response_type(span)
+    if not media:
+        return {}
+    facts = {"content_type": media}
+    if media in {
+        "text/event-stream",
+        "application/x-ndjson",
+        "application/json-seq",
+        "application/stream+json",
+    }:
+        facts["interaction"] = "server_streaming"
+    elif media == "application/json" or media.endswith("+json"):
+        facts["interaction"] = "unary"
+    return facts
+
+
+def _stream_requested(span: NormSpan) -> bool:
+    accept = _header(span, "request", "accept")
+    if any(
+        item.partition(";")[0].strip().lower() == "text/event-stream"
+        for value in (accept if isinstance(accept, list) else [accept])
+        for item in str(value).split(",")
     ):
-        if "text/event-stream" in str(span.attr(key, default="")).lower():
-            return True
-    for key in (
-        "http.request.headers",
-        "http.response.headers",
-    ):
-        headers = _object(span.attr(key))
-        if any(
-            str(k).lower() in {"accept", "content-type"} and "text/event-stream" in str(v).lower()
-            for k, v in headers.items()
-        ):
-            return True
-    for key in (
-        "http.request.body",
-        "http.request.body.json",
-    ):
-        if _object(span.attr(key)).get("stream") is True:
-            return True
-    return False
+        return True
+    return any(
+        _object(span.attr(key)).get("stream") is True
+        for key in ("http.request.body", "http.request.body.json")
+    )
+
+
+def _response_kind(facts: dict) -> str:
+    if facts.get("interaction") != "server_streaming":
+        return "http"
+    return "sse" if facts.get("content_type") == "text/event-stream" else "stream"
+
+
+def call_kind(node: Node) -> str:
+    return _response_kind(node.facts) if node.kind == "http" else node.kind
+
+
+HTTP_CALL_KINDS = {"http", "sse", "stream"}
 
 
 @dataclass
@@ -94,6 +133,7 @@ class HttpRequest:
     span: NormSpan
     spans: tuple[NormSpan, ...]
     api: tuple[str, str, str]
+    kind: str
     ordinary: bool
 
     @property
@@ -148,7 +188,7 @@ def http_requests(ctx: TraceContext) -> list[HttpRequest]:
         spans = (span, *peers[sid])
         method, target, route = endpoint
         if peers[sid]:
-            route = endpoints[peers[sid][0].span_id][2]
+            route = endpoints[peers[sid][0].span_id][2] or route
         evidence = [
             *spans,
             *(
@@ -158,7 +198,20 @@ def http_requests(ctx: TraceContext) -> list[HttpRequest]:
                 if item.name in {"request-body", "response-body"}
             ),
         ]
-        ordinary = not any(_is_stream(item) for item in evidence)
+        facts = {}
+        for item in evidence:
+            owner = ctx.tree().by_span.get(item.span_id)
+            if owner and owner.kind == "http" and "content_type" in owner.facts:
+                facts = owner.facts
+            else:
+                facts = http_response_facts(item)
+            if facts:
+                break
+        kind = _response_kind(facts)
+        streaming = kind != "http" or (
+            "interaction" not in facts and any(_stream_requested(item) for item in evidence)
+        )
+        ordinary = not streaming
         ordinary = ordinary and not any(mark in route for mark in LLM_URL_MARKS)
         parent = span
         seen: set[str] = set()
@@ -168,5 +221,5 @@ def http_requests(ctx: TraceContext) -> list[HttpRequest]:
                 ordinary = False
                 break
             parent = ctx.spans.get(parent.parent_span_id)
-        requests.append(HttpRequest(span, spans, (method, target, route), ordinary))
+        requests.append(HttpRequest(span, spans, (method, target, route), kind, ordinary))
     return requests

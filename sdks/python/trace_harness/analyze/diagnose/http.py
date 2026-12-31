@@ -21,14 +21,16 @@ def _serial_runs(requests: list[HttpRequest]) -> list[list[HttpRequest]]:
         busy_until = float("-inf")
         for request in sorted(siblings, key=lambda item: (item.start_ms, item.span.span_id)):
             serial = request.start_ms >= busy_until
-            if request.ordinary and serial and run and request.api == run[-1].api:
+            eligible = request.ordinary and serial and bool(request.api[2])
+            if eligible and run and request.api == run[-1].api:
                 run.append(request)
             else:
                 if len(run) >= 2:
                     runs.append(run)
-                run = [request] if request.ordinary and serial else []
+                run = [request] if eligible else []
             # 并发区间里的后续短调用也不能被误认成一段串行序列。
-            busy_until = max(busy_until, request.end_ms)
+            if request.kind == "http":
+                busy_until = max(busy_until, request.end_ms)
         if len(run) >= 2:
             runs.append(run)
     return runs

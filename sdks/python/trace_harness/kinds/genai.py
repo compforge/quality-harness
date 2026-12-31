@@ -7,8 +7,10 @@ gen_ai.* 在此抽成命名 facts 列，下游只见 model/in_tokens/http_status
 
 from __future__ import annotations
 
+from math import isfinite
+
 from trace_harness.kinds.base import _fmt_bytes, _fmt_ms, duration_metric
-from trace_harness.kinds.http import http_endpoint
+from trace_harness.kinds.http import http_endpoint, http_response_facts
 from trace_harness.model.node import Field, Finding, Node
 from trace_harness.model.span import NormSpan
 from trace_harness.model.spec import KindSpec, SpecSet
@@ -220,7 +222,17 @@ def _match_http(s: NormSpan) -> bool:
 
 
 def _build_http(primary: NormSpan, satellites: list[NormSpan]) -> dict:
-    facts: dict = {}
+    facts: dict = http_response_facts(primary)
+    route = primary.attr("url.template", "http.route")
+    if isinstance(route, str):
+        facts["route"] = route.partition("?")[0].partition("#")[0]
+    for field in ("time_to_headers_ms", "time_to_first_event_ms"):
+        key = "http.response." + field
+        if isinstance(primary.attr(key), bool):
+            continue
+        ms = primary.num(key)
+        if ms is not None and isfinite(ms) and ms >= 0:
+            facts[field] = ms
     st = primary.num("http.response.status_code", "http.status_code")
     if st is not None:
         facts["status"] = int(st)
@@ -235,8 +247,16 @@ def _build_http(primary: NormSpan, satellites: list[NormSpan]) -> dict:
 
 def _project_http(n: Node) -> list[Field]:
     brief = []
+    if n.facts.get("route"):
+        brief.append(Field(label="route", value=n.facts["route"], emphasis="dim"))
     if n.facts.get("method"):
         brief.append(Field(label="method", value=str(n.facts["method"]), emphasis="dim"))
+    for key, label in (
+        ("time_to_headers_ms", "headers"),
+        ("time_to_first_event_ms", "first event"),
+    ):
+        if key in n.facts:
+            brief.append(Field(label=label, value=_fmt_ms(n.facts[key])))
     if n.facts.get("status") is not None:
         st = str(n.facts["status"])
         brief.append(Field(label="http", value=st, emphasis="strong" if st != "200" else "normal"))

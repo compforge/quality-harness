@@ -4,6 +4,7 @@ from typing import Literal, TypedDict
 
 from trace_harness.analyze.call_breakdown import saved_call_breakdown
 from trace_harness.analyze.context import AnalysisContext
+from trace_harness.kinds.http import call_kind
 from trace_harness.model.measurement import Measurements
 from trace_harness.view.display import DisplayNode
 from trace_harness.view.engine import render as render_display
@@ -119,7 +120,7 @@ def build_view(
         "span_ids": list(node.span_ids),
         "depth": 0,
         "name": node.name,
-        "kind": node.kind,
+        "kind": call_kind(node),
         "start_ms": node.start_ms,
         "duration_ms": node.duration_ms,
         "service": node.service,
@@ -127,7 +128,7 @@ def build_view(
     base = {"scope": "node", "view": kind, "trace_id": trace.trace_id, "node": identity}
     if kind == "default":
         display = DisplayNode(
-            kind=node.kind,
+            kind=call_kind(node),
             name=node.name,
             brief=node.brief,
             node_ids=[node.node_id],

@@ -14,6 +14,7 @@ findings_block / 格式化函数，使输出与旧 `view.callstack.render_callst
 from __future__ import annotations
 
 from trace_harness.kinds.base import _fmt_ms
+from trace_harness.kinds.http import call_kind
 from trace_harness.model.context import TraceContext
 from trace_harness.model.node import Field, Finding, Node
 from trace_harness.model.node_tree import NodeTree
@@ -192,7 +193,7 @@ def render(
                 else:
                     disp_children.append(
                         DisplayNode(
-                            kind=op.node.kind,
+                            kind=call_kind(op.node),
                             name=op.node.name,
                             brief=op.line,
                             node_ids=[op.node.node_id],
@@ -216,7 +217,7 @@ def render(
         facet = registry.dispatch(node)
         ops = _fold_iso_groups(facet.layout(node, view.children(node), rctx))
         d = DisplayNode(
-            kind=node.kind,
+            kind=call_kind(node),
             name=node.name,
             brief=facet.brief(node),
             node_ids=[node.node_id],

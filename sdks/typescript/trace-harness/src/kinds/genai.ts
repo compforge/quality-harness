@@ -2,7 +2,7 @@ import type { Finding, Node } from "../model/node";
 import { SpecSet, type KindSpec } from "../model/spec";
 import type { NormSpan } from "../model/span";
 import { durationMetric, formatBytes, formatMs } from "./base";
-import { httpEndpoint } from "./http";
+import { httpEndpoint, httpResponseFacts } from "./http";
 
 const CHAT_OPS = new Set(["chat", "text_completion", "generate_content", "completion"]);
 const TOOL_OPS = new Set(["execute_tool"]);
@@ -133,18 +133,29 @@ function httpSpec(): KindSpec {
       return httpEndpoint(span) !== undefined || (isHttp && LLM_URL_MARKS.some((mark) => url.includes(mark)));
     },
     build: (primary) => {
-      const facts: Record<string, unknown> = {};
+      const facts: Record<string, unknown> = httpResponseFacts(primary);
       const status = primary.num("http.response.status_code", "http.status_code");
       const method = primary.attr("http.request.method", "http.method");
       const url = primary.attr("url.full", "http.url");
       if (status !== undefined) facts.status = Math.trunc(status);
       if (method !== undefined) facts.method = method;
+      const route = primary.attr("url.template", "http.route");
+      if (typeof route === "string") facts.route = route.split(/[?#]/, 1)[0];
+      for (const field of ["time_to_headers_ms", "time_to_first_event_ms"]) {
+        const raw = primary.attr("http.response." + field);
+        if (typeof raw !== "number" && (typeof raw !== "string" || !raw.trim())) continue;
+        const ms = Number(raw);
+        if (Number.isFinite(ms) && ms >= 0) facts[field] = ms;
+      }
       if (url !== undefined) facts.url = url;
       return facts;
     },
     metrics: durationMetric(),
     project: (node: Node) => [
+      ...(node.facts.route ? [{ label: "route", value: String(node.facts.route), emphasis: "dim" as const }] : []),
       ...(node.facts.method ? [{ label: "method", value: String(node.facts.method), emphasis: "dim" as const }] : []),
+      ...(node.facts.time_to_headers_ms !== undefined ? [{ label: "headers", value: formatMs(node.facts.time_to_headers_ms) }] : []),
+      ...(node.facts.time_to_first_event_ms !== undefined ? [{ label: "first event", value: formatMs(node.facts.time_to_first_event_ms) }] : []),
       ...(node.facts.status !== undefined
         ? [{
             label: "http",

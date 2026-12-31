@@ -1,4 +1,4 @@
-import { httpEndpoint } from "../kinds/http";
+import { httpEndpoint, isHttpCall } from "../kinds/http";
 import type { TraceContext } from "../model/context";
 import type { Measurement, MeasurementSpec, Measurements } from "../model/measurement";
 
@@ -8,20 +8,21 @@ import type { Measurement, MeasurementSpec, Measurements } from "../model/measur
  */
 export function measurementCallDetails(trace: TraceContext, measurements: Measurements) {
   const nodes = trace.tree().by_id;
-  const nodeCalls = new Map(measurements.sources.filter(call => call.kind !== "http").map(call => [call.node_id, `${call.kind}:${call.id}`]));
+  const nodeCalls = new Map(measurements.sources.filter(call => !isHttpCall(call.kind)).map(call => [call.node_id, `${call.kind}:${call.id}`]));
   return measurements.sources.map(call => {
     const node = nodes.get(call.node_id);
-    const span = trace.spans.get(call.kind === "http" ? call.span_ids[0] ?? "" : node?.primary_span_id ?? "");
-    const endpoint = span && (call.kind === "http" || call.kind === "service-api") ? httpEndpoint(span) : undefined;
-    const serverRoute = call.kind === "http" ? call.span_ids.slice(1).map(id => trace.spans.get(id)).filter(item => item !== undefined).map(item => httpEndpoint(item!)).find(item => item !== undefined)?.[2] : undefined;
-    const name = endpoint ? `${endpoint[0]} ${serverRoute ?? endpoint[2]}` : node?.name ?? span?.name ?? call.id;
+    const http = isHttpCall(call.kind);
+    const span = trace.spans.get(http ? call.span_ids[0] ?? "" : node?.primary_span_id ?? "");
+    const endpoint = span && (http || call.kind === "service-api") ? httpEndpoint(span) : undefined;
+    const serverRoute = http ? call.span_ids.slice(1).map(id => trace.spans.get(id)).filter(item => item !== undefined).map(item => httpEndpoint(item!)).find(item => item?.[2])?.[2] : undefined;
+    const name = endpoint && (serverRoute || endpoint[2]) ? `${endpoint[0]} ${serverRoute || endpoint[2]}` : node?.name ?? span?.name ?? call.id;
     let parent = node?.parent_node_id;
     while (parent && !nodeCalls.has(parent)) parent = nodes.get(parent)?.parent_node_id;
     return {
       ...call, key: `${call.kind}:${call.id}`,
-      parent: call.kind === "http" && nodeCalls.has(call.node_id) ? nodeCalls.get(call.node_id) : parent ? nodeCalls.get(parent) : undefined,
+      parent: http && nodeCalls.has(call.node_id) ? nodeCalls.get(call.node_id) : parent ? nodeCalls.get(parent) : undefined,
       name, target: endpoint?.[1] ?? "",
-      service: (call.kind === "http" ? span?.service : node?.service) ?? node?.service ?? "",
+      service: (http ? span?.service : node?.service) ?? node?.service ?? "",
     };
   });
 }

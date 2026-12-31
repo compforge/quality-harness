@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from trace_harness.kinds.http import response_type
 from trace_harness.model.span import NormSpan
 
 _CHILD_OF = "CHILD_OF"
@@ -259,7 +260,16 @@ class JaegerFileSource:
     def _project(raw, fields):
         doc = json.loads(raw)
         if fields is not None:
-            doc["tags"] = [t for t in doc.get("tags", []) if t.get("key") in fields]
+            key = "http.response.header.content-type"
+            tags = doc.get("tags", [])
+            selected = [t for t in tags if t.get("key") in fields]
+            if key in fields and any(t.get("key") == "http.response.headers" for t in tags):
+                span = normalize_es_doc(doc)
+                if not span.attr(key, "http.response.header.content_type") and (
+                    media := response_type(span)
+                ):
+                    selected.append({"key": key, "value": media})
+            doc["tags"] = selected
         span = normalize_es_doc(doc)
         span.loaded_fields = fields
         return span

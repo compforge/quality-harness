@@ -1,3 +1,4 @@
+import { callKind } from "../kinds/http";
 import type { Node } from "../model/node";
 import {
   DefaultFacet,
@@ -21,9 +22,9 @@ class ModelCallFacet extends DefaultFacet {
 
 
   override layout(node: Node, children: Node[], context: RenderContext): ChildOp[] {
-    const http = children.filter((child) => child.kind === "http")
+    const http = children.filter((child) => callKind(child) === "http")
       .map((child): ChildOp => ({ type: "hide", node: child }));
-    const rest = children.filter((child) => child.kind !== "http");
+    const rest = children.filter((child) => callKind(child) !== "http");
     return [...http, ...super.layout(node, rest, context)];
   }
 }

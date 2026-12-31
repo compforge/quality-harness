@@ -7,6 +7,7 @@ model-call 的 `http_status`（显示在 brief 上），故默认 `Hide` http �
 
 from __future__ import annotations
 
+from trace_harness.kinds.http import call_kind
 from trace_harness.model.node import Node
 from trace_harness.view.facet import (
     ChildOp,
@@ -23,6 +24,6 @@ class ModelCallFacet(DefaultFacet):
         return node.kind == "model-call"
 
     def layout(self, node: Node, children: list[Node], rctx: RenderCtx) -> list[ChildOp]:
-        http = [c for c in children if c.kind == "http"]
-        rest = [c for c in children if c.kind != "http"]
+        http = [c for c in children if call_kind(c) == "http"]
+        rest = [c for c in children if call_kind(c) != "http"]
         return [Hide(c) for c in http] + super().layout(node, rest, rctx)

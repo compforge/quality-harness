@@ -1,3 +1,4 @@
+import { responseType } from "../../kinds/http";
 import type { SpanQuery } from "./base";
 import type { NormSpan } from "../../model/span";
 import { cloneSpan } from "../../loading/store";
@@ -13,6 +14,12 @@ export function matches(span: NormSpan, query: SpanQuery): boolean {
 export function projectSpan(span: NormSpan, fields: readonly string[] | null): NormSpan {
   const projected = cloneSpan(span);
   if (fields !== null) {
+    // Older exporters store headers as a single object. Only project the media type.
+    if (fields.includes("http.response.header.content-type") && span.attrs["http.response.headers"] &&
+        !span.attr("http.response.header.content-type", "http.response.header.content_type")) {
+      const media = responseType(span);
+      if (media) projected.attrs["http.response.header.content-type"] = media;
+    }
     for (const name of Object.keys(projected.attrs)) if (!fields.includes(name)) delete projected.attrs[name];
     if (Array.isArray(projected.raw.tags)) projected.raw.tags = Object.entries(projected.attrs).map(([key, value]) => ({ key, value }));
   }

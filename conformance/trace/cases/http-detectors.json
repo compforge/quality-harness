@@ -1885,5 +1885,83 @@
         "total": 12
       }
     }
+  },
+  {
+    "name": "open-stream-does-not-mask-later-serial-requests",
+    "spans": [
+      {
+        "span_id": "root",
+        "parent_span_id": null,
+        "name": "work",
+        "start_ms": 0,
+        "dur_ms": 1000,
+        "service": "svc",
+        "attrs": {}
+      },
+      {
+        "span_id": "first",
+        "parent_span_id": "root",
+        "name": "GET",
+        "start_ms": 0,
+        "dur_ms": 10,
+        "service": "svc",
+        "attrs": {
+          "span.kind": "client",
+          "http.request.method": "GET",
+          "http.route": "/items"
+        }
+      },
+      {
+        "span_id": "feed",
+        "parent_span_id": "root",
+        "name": "GET",
+        "start_ms": 10,
+        "dur_ms": 900,
+        "service": "svc",
+        "attrs": {
+          "span.kind": "client",
+          "http.request.method": "GET",
+          "http.route": "/items",
+          "http.response.header.content-type": "text/event-stream"
+        }
+      },
+      {
+        "span_id": "a",
+        "parent_span_id": "root",
+        "name": "GET",
+        "start_ms": 20,
+        "dur_ms": 10,
+        "service": "svc",
+        "attrs": {
+          "span.kind": "client",
+          "http.request.method": "GET",
+          "http.route": "/items"
+        }
+      },
+      {
+        "span_id": "b",
+        "parent_span_id": "root",
+        "name": "GET",
+        "start_ms": 30,
+        "dur_ms": 10,
+        "service": "svc",
+        "attrs": {
+          "span.kind": "client",
+          "http.request.method": "GET",
+          "http.route": "/items"
+        }
+      }
+    ],
+    "expected": [
+      {
+        "source": "http_serial_same_api",
+        "severity": "warn",
+        "span_ids": [
+          "a",
+          "b"
+        ],
+        "count": 2
+      }
+    ]
   }
 ]

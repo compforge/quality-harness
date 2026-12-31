@@ -1,3 +1,4 @@
+import { callKind } from "../kinds/http";
 import { savedCallBreakdown } from "../analyze/call-breakdown";
 import type { AnalysisContext } from "../analyze/context";
 import { Measurements } from "../model/measurement";
@@ -58,12 +59,12 @@ export function buildView(analysis: AnalysisContext, request: ViewRequest, optio
   if (!node) throw new Error(`Trace ${trace.trace_id}: node ${request.nodeId} not found`);
   const kind = request.view ?? "default";
   if (!["default", "measurements", "timeline"].includes(kind)) throw new Error(`Invalid node view: ${kind}`);
-  const detail = displayPayload(trace, { kind: node.kind, name: node.name, brief: node.brief, node_ids: [node.node_id],
+  const detail = displayPayload(trace, { kind: callKind(node), name: node.name, brief: node.brief, node_ids: [node.node_id],
     children: [], findings: [...(findings[node.node_id] ?? [])], folded: 0 }, byId, new Measurements(), node.node_id);
   const { children, ...data } = detail;
   const row = { ...data, depth: 0 } as ViewRow;
   const identity: ViewRow = { node_id: node.node_id, source_node_ids: [node.node_id], span_ids: [...node.span_ids],
-    depth: 0, name: node.name, kind: node.kind, start_ms: node.start_ms, duration_ms: node.duration_ms, service: node.service };
+    depth: 0, name: node.name, kind: callKind(node), start_ms: node.start_ms, duration_ms: node.duration_ms, service: node.service };
   const base = { scope: "node" as const, trace_id: trace.trace_id, node: identity };
   if (kind === "default") return { ...base, node: row, view: kind, spans: spans(node.span_ids) };
   const prepared = savedCallBreakdown(measurements, node.node_id);

@@ -1,7 +1,7 @@
 {
   "name": "@compforge/trace-harness",
   "license": "MIT",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "TypeScript trace/span analysis harness",
   "type": "module",
   "scripts": {
@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "fflate": "0.8.3",
-    "@compforge/harness-toolbox": "^0.26.0",
+    "@compforge/harness-toolbox": "^0.27.0",
     "@compforge/agent-common": "0.1.1",
     "@compforge/agent-observation": "0.2.0"
   },

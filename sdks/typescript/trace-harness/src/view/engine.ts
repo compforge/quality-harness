@@ -1,3 +1,4 @@
+import { callKind } from "../kinds/http";
 import { formatMs } from "../kinds/base";
 import type { Finding, Node } from "../model/node";
 import type { NodeTree } from "../model/node-tree";
@@ -77,7 +78,7 @@ export function renderDisplay(
           if (visibleSignal.get(operation.node.node_id)) output.push(renderNode(operation.node));
           else {
             output.push({
-              kind: operation.node.kind,
+              kind: callKind(operation.node),
               name: operation.node.name,
               brief: operation.line,
               node_ids: [operation.node.node_id],
@@ -116,7 +117,7 @@ export function renderDisplay(
   const renderNode = (node: Node): DisplayNode => {
     const facet = activeRegistry.dispatch(node);
     const display: DisplayNode = {
-      kind: node.kind,
+      kind: callKind(node),
       name: node.name,
       brief: facet.brief(node),
       node_ids: [node.node_id],

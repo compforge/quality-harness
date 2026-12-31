@@ -1,6 +1,7 @@
 """Project HTTP sequence findings into Group operations without reinterpreting raw spans."""
 
 from trace_harness.kinds.base import _fmt_ms
+from trace_harness.kinds.http import call_kind
 from trace_harness.model.node import Field, Finding
 from trace_harness.model.node_tree import NodeTree
 from trace_harness.view.facet import ChildOp, Expand, Fold, Group
@@ -89,7 +90,9 @@ def group_http_services(ops: list[ChildOp]) -> list[ChildOp]:
             if isinstance(op, Group) and op.children is None
             else []
         )
-        eligible = nodes and all(n.kind == "http" and n.service == nodes[0].service for n in nodes)
+        eligible = nodes and all(
+            call_kind(n) == "http" and n.service == nodes[0].service for n in nodes
+        )
         if not eligible:
             flush()
             output.append(op)
