@@ -24,13 +24,15 @@ function serialRuns(requests: HttpRequest[]): HttpRequest[][] {
     let busyUntil = -Infinity;
     for (const request of siblings.sort((a, b) => a.span.start_ms - b.span.start_ms || compareId(a.span.span_id, b.span.span_id))) {
       const serial = request.span.start_ms >= busyUntil;
-      if (request.ordinary && serial && run.length && request.api.every((value, index) => value === run.at(-1)!.api[index])) {
+      const eligible = request.ordinary && serial && request.api[2] !== "";
+      if (eligible && run.length && request.api.every((value, index) => value === run.at(-1)!.api[index])) {
         run.push(request);
       } else {
         if (run.length >= 2) runs.push(run);
-        run = request.ordinary && serial ? [request] : [];
+        run = eligible ? [request] : [];
       }
-      busyUntil = Math.max(busyUntil, request.span.end_ms);
+      // An open event stream breaks a run but must not mask later serial requests.
+      if (request.kind === "http") busyUntil = Math.max(busyUntil, request.span.end_ms);
     }
     if (run.length >= 2) runs.push(run);
   }

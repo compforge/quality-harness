@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import floor, isfinite
 
-from trace_harness.kinds.http import http_requests
+from trace_harness.kinds.http import call_kind, http_requests
 from trace_harness.loading.facts import EvidenceDependency, FactDependency
 from trace_harness.model.context import TraceContext
 from trace_harness.model.intervals import interval_union
@@ -47,7 +47,7 @@ def call_sources(trace: TraceContext) -> list[CallSource]:
     sources = [
         CallSource(
             request.span.span_id,
-            "http",
+            request.kind,
             request.start_ms,
             request.end_ms,
             trace.tree().by_span[request.span.span_id].node_id,
@@ -58,7 +58,7 @@ def call_sources(trace: TraceContext) -> list[CallSource]:
     sources.extend(
         CallSource(
             node.node_id,
-            node.kind,
+            call_kind(node),
             node.start_ms,
             node.end_ms,
             node.node_id,

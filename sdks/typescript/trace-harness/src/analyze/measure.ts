@@ -1,5 +1,5 @@
 import type { Dependency } from "../loading/facts";
-import { httpRequests } from "../kinds/http";
+import { callKind, httpRequests } from "../kinds/http";
 import type { TraceContext } from "../model/context";
 import { intervalUnion } from "../model/intervals";
 import { Measurements, type Measurement, type MeasurementSpec, type CallSource } from "../model/measurement";
@@ -24,13 +24,13 @@ export function callSources(trace: TraceContext): CallSource[] {
   const requests = httpRequests(trace);
   const claimed = new Set(requests.flatMap((request) => request.spans.map((span) => span.span_id)));
   const sources: CallSource[] = requests.map((request) => ({
-    id: request.span.span_id, kind: "http", start_ms: request.span.start_ms, end_ms: request.span.end_ms,
+    id: request.span.span_id, kind: request.kind, start_ms: request.span.start_ms, end_ms: request.span.end_ms,
     node_id: trace.tree().by_span.get(request.span.span_id)!.node_id,
     span_ids: request.spans.map((span) => span.span_id),
   }));
   for (const node of trace.nodes) {
     if (node.kind === "service" || (node.kind === "http" && node.span_ids.some((id) => claimed.has(id)))) continue;
-    sources.push({ id: node.node_id, kind: node.kind, start_ms: node.start_ms, end_ms: node.end_ms, node_id: node.node_id, span_ids: [...node.span_ids] });
+    sources.push({ id: node.node_id, kind: callKind(node), start_ms: node.start_ms, end_ms: node.end_ms, node_id: node.node_id, span_ids: [...node.span_ids] });
   }
   return sources.sort((a, b) => a.start_ms - b.start_ms || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
 }

@@ -1,0 +1,108 @@
+[
+  {
+    "name": "events",
+    "attrs": {
+      "http.response.header.content-type": [
+        "Text/Event-Stream; charset=utf-8"
+      ]
+    },
+    "content_type": "text/event-stream",
+    "interaction": "server_streaming",
+    "display": "sse",
+    "slow": false
+  },
+  {
+    "name": "records",
+    "attrs": {
+      "http.response.header.content_type": "application/x-ndjson"
+    },
+    "content_type": "application/x-ndjson",
+    "interaction": "server_streaming",
+    "display": "stream",
+    "slow": false
+  },
+  {
+    "name": "legacy",
+    "attrs": {
+      "http.response.headers": "{\"Content-Type\": \"application/json-seq\"}"
+    },
+    "content_type": "application/json-seq",
+    "interaction": "server_streaming",
+    "display": "stream",
+    "slow": false
+  },
+  {
+    "name": "declined",
+    "attrs": {
+      "http.request.header.accept": "text/event-stream",
+      "http.response.header.content-type": "application/problem+json",
+      "http.response.status_code": 409
+    },
+    "content_type": "application/problem+json",
+    "interaction": "unary",
+    "display": "http",
+    "slow": true
+  },
+  {
+    "name": "accept-only",
+    "attrs": {
+      "http.request.header.accept": "text/event-stream"
+    },
+    "content_type": null,
+    "interaction": null,
+    "display": "http",
+    "slow": false
+  },
+  {
+    "name": "long-poll",
+    "attrs": {
+      "http.response.header.content-type": "application/json"
+    },
+    "content_type": "application/json",
+    "interaction": "unary",
+    "display": "http",
+    "slow": true
+  },
+  {
+    "name": "chunked",
+    "attrs": {
+      "http.response.header.transfer-encoding": "chunked"
+    },
+    "content_type": null,
+    "interaction": null,
+    "display": "http",
+    "slow": true
+  },
+  {
+    "name": "similar",
+    "attrs": {
+      "http.response.header.content-type": "text/event-streaming"
+    },
+    "content_type": "text/event-streaming",
+    "interaction": null,
+    "display": "http",
+    "slow": true
+  },
+  {
+    "name": "post-stream",
+    "attrs": {
+      "http.request.body.json": {
+        "stream": true
+      }
+    },
+    "content_type": null,
+    "interaction": null,
+    "display": "http",
+    "slow": false
+  },
+  {
+    "name": "streaming-json",
+    "attrs": {
+      "http.response.header.content-type": "application/stream+json"
+    },
+    "content_type": "application/stream+json",
+    "interaction": "server_streaming",
+    "display": "stream",
+    "slow": false
+  }
+]

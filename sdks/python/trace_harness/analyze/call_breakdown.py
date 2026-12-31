@@ -4,7 +4,7 @@ import json
 from dataclasses import asdict
 from math import isfinite
 
-from trace_harness.kinds.http import http_endpoint
+from trace_harness.kinds.http import HTTP_CALL_KINDS, http_endpoint
 from trace_harness.model.context import TraceContext
 from trace_harness.model.measurement import Measurement, Measurements, MeasurementSpec
 
@@ -38,58 +38,49 @@ def prepare_call_breakdown(trace: TraceContext, measurements: Measurements, node
         node_calls = {
             call.node_id: f"{call.kind}:{call.id}"
             for call in measurements.sources
-            if call.kind != "http"
+            if call.kind not in HTTP_CALL_KINDS
         }
         calls, groups = [], {}
         for source in measurements.sources:
             if source.start_ms > end or source.end_ms < start:
                 continue
             node = nodes.get(source.node_id)
+            http = source.kind in HTTP_CALL_KINDS
             span_id = (
                 source.span_ids[0]
-                if source.kind == "http" and source.span_ids
+                if http and source.span_ids
                 else node.primary_span_id
                 if node
                 else ""
             )
             span = trace.spans.get(span_id)
             endpoint = (
-                http_endpoint(span) if span and source.kind in {"http", "service-api"} else None
+                http_endpoint(span) if span and (http or source.kind == "service-api") else None
             )
-            route = (
-                next(
-                    (
-                        endpoint[2]
-                        for sid in source.span_ids[1:]
-                        if sid in trace.spans and (endpoint := http_endpoint(trace.spans[sid]))
-                    ),
-                    None,
-                )
-                if source.kind == "http"
-                else None
-            )
-            endpoint = (
-                http_endpoint(span) if span and source.kind in {"http", "service-api"} else None
-            )
+            route = None
+            if http:
+                for sid in source.span_ids[1:]:
+                    server = trace.spans.get(sid)
+                    if server and (peer := http_endpoint(server)):
+                        route = peer[2]
+                        break
             name = (
                 f"{endpoint[0]} {route or endpoint[2]}"
-                if endpoint
+                if endpoint and (route or endpoint[2])
                 else node.name
                 if node
                 else span.name
                 if span
                 else source.id
             )
-            service = (
-                span.service if source.kind == "http" and span else node.service if node else ""
-            ) or ""
+            service = (span.service if http and span else node.service if node else "") or ""
             target = endpoint[1] if endpoint else ""
             parent = node.parent_node_id if node else None
             while parent and parent not in node_calls:
                 parent = nodes[parent].parent_node_id if parent in nodes else None
             parent_key = (
                 node_calls.get(source.node_id)
-                if source.kind == "http" and source.node_id in node_calls
+                if http and source.node_id in node_calls
                 else node_calls.get(parent)
             )
             key = json.dumps(

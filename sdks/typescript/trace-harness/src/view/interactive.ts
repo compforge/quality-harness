@@ -37,7 +37,7 @@ nav.switch button.active{background:#2563eb;color:#fff}
 .measurement-marker:hover{background:#fef3c7}.measurement-marker:focus-visible{outline:2px solid #ca8a04;outline-offset:1px}
 .row:hover{background:#f1f5f9}.row.sel{background:#e0edff;border-left-color:#3b82f6}.row.err{color:#b91c1c}.row.err.sel{background:#fee2e2;border-left-color:#dc2626}
 .tw{display:inline-block;width:14px;color:#9ca3af;cursor:pointer;text-align:center;flex:none}.kind{font-size:10px;border-radius:3px;padding:0 5px;flex:none;color:#fff;background:#9ca3af}
-.kind.agent,.kind.session{background:#7c3aed}.kind.turn{background:#4f46e5}.kind.framework,.kind.node{background:#2563eb}.kind.model_call,.kind.model-call{background:#059669}.kind.tool_call,.kind.tool-call{background:#d97706}.kind.action,.kind.operation{background:#0891b2}.kind.service{background:#6b7280}
+.kind.sse{background:#0f766e}.kind.stream{background:#0369a1}.kind.agent,.kind.session{background:#7c3aed}.kind.turn{background:#4f46e5}.kind.framework,.kind.node{background:#2563eb}.kind.model_call,.kind.model-call{background:#059669}.kind.tool_call,.kind.tool-call{background:#d97706}.kind.action,.kind.operation{background:#0891b2}.kind.service{background:#6b7280}
 .dur{color:#6b7280;flex:none}.brief{color:#0d9488;font-size:11px;overflow:hidden;text-overflow:ellipsis}.errdot{color:#dc2626;font-weight:bold;flex:none}
 .pane h2{font-size:14px;margin:0 0 4px}.meta{color:#6b7280;font-size:12px;margin-bottom:12px}.findings{margin:0 0 14px;padding:8px 10px;border:1px solid #e5e7eb;border-radius:4px;background:#fff}
 .findings div{font-size:12px;margin:2px 0}.findings .f-error{color:#b91c1c}.findings .f-warn{color:#b45309}.findings .f-info{color:#6b7280}
@@ -68,7 +68,7 @@ dl.attrs{margin:0}dl.attrs dt{font-size:11px;color:#6b7280;margin-top:10px}dl.at
 // browser source at build time instead of loading it from a CDN at view time.
 const SCRIPT = `${renderJsonSource}\n${MEASUREMENT_DIALOG_SCRIPT}\n${String.raw`
 const {trees:TREES,spans:SPANS}=readTraceEntry('index.json');
-const KCOLOR={agent:'#7c3aed',session:'#7c3aed',turn:'#4f46e5',framework:'#2563eb',node:'#2563eb',model_call:'#059669','model-call':'#059669',tool_call:'#d97706','tool-call':'#d97706',action:'#0891b2',operation:'#0891b2',service:'#6b7280'};
+const KCOLOR={sse:'#0f766e',stream:'#0369a1',agent:'#7c3aed',session:'#7c3aed',turn:'#4f46e5',framework:'#2563eb',node:'#2563eb',model_call:'#059669','model-call':'#059669',tool_call:'#d97706','tool-call':'#d97706',action:'#0891b2',operation:'#0891b2',service:'#6b7280'};
 const stackEl=document.getElementById('view-stack'),treeEl=document.getElementById('tree'),splitterEl=document.getElementById('splitter'),paneEl=document.getElementById('pane');
 let perspective=Object.keys(TREES)[0],layout='tree',tree=TREES[perspective],selectedId=location.hash.slice(1);
 let byId={},parentOf={},boxOf={},twOf={},flameBuilt=false,stackMaxDuration=1;

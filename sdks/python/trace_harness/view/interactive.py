@@ -50,7 +50,7 @@ nav.switch button.active{background:#2563eb;color:#fff}
 .row.err.sel{background:#fee2e2;border-left-color:#dc2626}
 .tw{display:inline-block;width:14px;color:#9ca3af;cursor:pointer;text-align:center;flex:none}
 .kind{font-size:10px;border-radius:3px;padding:0 5px;flex:none;color:#fff;background:#9ca3af}
-.kind.agent{background:#7c3aed}.kind.framework{background:#2563eb}.kind.model_call,.kind.model-call{background:#059669}
+.kind.sse{background:#0f766e}.kind.stream{background:#0369a1}.kind.agent{background:#7c3aed}.kind.framework{background:#2563eb}.kind.model_call,.kind.model-call{background:#059669}
 .kind.tool_call,.kind.tool-call{background:#d97706}.kind.action,.kind.operation{background:#0891b2}.kind.node{background:#2563eb}
 .kind.session{background:#7c3aed}.kind.turn{background:#4f46e5}
 .kind.service{background:#6b7280}
@@ -100,7 +100,7 @@ dl.attrs dd{margin:2px 0 0;background:#fff;border:1px solid #e5e7eb;border-radiu
 _JS = """
 const TREES=__TREES__,SPANS=__SPANS__;
 const SEV={error:'✗',warn:'▲',info:'·'};
-const KCOLOR={agent:'#7c3aed',session:'#7c3aed',turn:'#4f46e5',framework:'#2563eb',
+const KCOLOR={sse:'#0f766e',stream:'#0369a1',agent:'#7c3aed',session:'#7c3aed',turn:'#4f46e5',framework:'#2563eb',
   node:'#2563eb',model_call:'#059669','model-call':'#059669',tool_call:'#d97706','tool-call':'#d97706',action:'#0891b2',operation:'#0891b2',service:'#6b7280'};
 const treeEl=document.getElementById('tree'),paneEl=document.getElementById('pane');
 let perspective=Object.keys(TREES)[0],layout='tree',tree=TREES[perspective],selectedId=location.hash.slice(1);

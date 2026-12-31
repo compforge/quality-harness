@@ -1,4 +1,5 @@
-/** Protocol facts for ordinary HTTP requests, independent of business contributions. */
+/** Protocol facts shared by HTTP nodes, physical call measurements and detectors. */
+import type { Node } from "../model/node";
 import type { TraceContext } from "../model/context";
 import type { NormSpan } from "../model/span";
 
@@ -35,8 +36,8 @@ export function httpEndpoint(span: NormSpan): Endpoint | undefined {
       query = question < 0 ? "" : withoutFragment.slice(question);
     }
   } catch { return undefined; }
-  let route = String(span.attr("http.route") ?? path);
-  if (!route) return undefined;
+  let route = String(span.attr("url.template", "http.route") ?? path).split(/[?#]/, 1)[0]!;
+  if (!route && !span.attr("server.address", "net.peer.name") && !responseType(span)) return undefined;
   const action = new URLSearchParams(query).get("Action");
   if (action) route += `?Action=${action}`;
   let target = authority || String(span.attr("server.address", "net.peer.name") ?? span.service ?? "?");
@@ -45,23 +46,58 @@ export function httpEndpoint(span: NormSpan): Endpoint | undefined {
   return [String(method).toUpperCase(), target, route];
 }
 
-function isStream(span: NormSpan): boolean {
-  for (const key of ["http.request.header.accept", "http.response.header.content-type", "http.response.header.content_type"]) {
-    if (String(span.attr(key) ?? "").toLowerCase().includes("text/event-stream")) return true;
+function header(span: NormSpan, side: "request" | "response", name: string): unknown {
+  const key = `http.${side}.header.${name}`;
+  const value = span.attr(key, key.replace("-", "_"));
+  if (value !== undefined) return value;
+  const headers = object(span.attr(`http.${side}.headers`));
+  return Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
+}
+
+export function responseType(span: NormSpan): string | undefined {
+  const value = header(span, "response", "content-type");
+  const type = Array.isArray(value) && value.length === 1 ? value[0] : value;
+  if (typeof type !== "string") return undefined;
+  const media = type.split(";", 1)[0]!.trim().toLowerCase();
+  if (/^[a-z0-9!#$%&'*+.^_|~-]+\/[a-z0-9!#$%&'*+.^_|~-]+$/.test(media)) return media;
+}
+
+// @spec A request preference is not proof of the response the caller received.
+// @link repo://spec/trace-harness.md#http-response-interaction
+export function httpResponseFacts(span: NormSpan): Record<string, string> {
+  const content_type = responseType(span);
+  if (!content_type) return {};
+  if (["text/event-stream", "application/x-ndjson", "application/json-seq", "application/stream+json"].includes(content_type)) {
+    return { content_type, interaction: "server_streaming" };
   }
-  for (const key of ["http.request.headers", "http.response.headers"]) {
-    if (Object.entries(object(span.attr(key))).some(([name, value]) =>
-      ["accept", "content-type"].includes(name.toLowerCase())
-      && String(value).toLowerCase().includes("text/event-stream")
-    )) return true;
-  }
-  return ["http.request.body", "http.request.body.json"].some((key) => object(span.attr(key)).stream === true);
+  if (content_type === "application/json" || content_type.endsWith("+json")) return { content_type, interaction: "unary" };
+  return { content_type };
+}
+
+function streamRequested(span: NormSpan): boolean {
+  const accept = String(header(span, "request", "accept") ?? "");
+  return accept.split(",").some(value => value.split(";", 1)[0]!.trim().toLowerCase() === "text/event-stream")
+    || ["http.request.body", "http.request.body.json"].some(key => object(span.attr(key)).stream === true);
+}
+
+function responseKind(facts: Record<string, unknown>) {
+  if (facts.interaction !== "server_streaming") return "http";
+  return facts.content_type === "text/event-stream" ? "sse" : "stream";
+}
+
+export function callKind(node: Node): string {
+  return node.kind === "http" ? responseKind(node.facts) : node.kind;
+}
+
+export function isHttpCall(kind: string): boolean {
+  return kind === "http" || kind === "sse" || kind === "stream";
 }
 
 export interface HttpRequest {
   span: NormSpan;
   spans: NormSpan[];
   api: Endpoint;
+  kind: ReturnType<typeof responseKind>;
   ordinary: boolean;
 }
 
@@ -94,9 +130,17 @@ export function httpRequests(context: TraceContext): HttpRequest[] {
     const span = context.spans.get(id)!;
     const servers = peers.get(id) ?? [];
     const spans = [span, ...servers];
-    const route = servers.length ? endpoints.get(servers[0]!.span_id)![2] : initialRoute;
+    const route = (servers.length && endpoints.get(servers[0]!.span_id)![2]) || initialRoute;
     const evidence = [...spans, ...spans.flatMap((member) => (children.get(member.span_id) ?? []).filter((child) => ["request-body", "response-body"].includes(child.name)))];
-    let ordinary = !evidence.some(isStream) && !MODEL_URL_MARKS.some((mark) => route.includes(mark));
+    let facts: Record<string, unknown> = {};
+    for (const item of evidence) {
+      const owner = view.by_span.get(item.span_id);
+      facts = owner?.kind === "http" && owner.facts.content_type ? owner.facts : httpResponseFacts(item);
+      if (facts.content_type) break;
+    }
+    const kind = responseKind(facts);
+    const streaming = kind !== "http" || (!facts.interaction && evidence.some(streamRequested));
+    let ordinary = !streaming && !MODEL_URL_MARKS.some((mark) => route.includes(mark));
     let ancestor: NormSpan | undefined = span;
     const seen = new Set<string>();
     while (ordinary && ancestor && !seen.has(ancestor.span_id)) {
@@ -104,7 +148,7 @@ export function httpRequests(context: TraceContext): HttpRequest[] {
       if (view.by_span.get(ancestor.span_id)?.kind === "model-call") { ordinary = false; break; }
       ancestor = ancestor.parent_span_id ? context.spans.get(ancestor.parent_span_id) : undefined;
     }
-    requests.push({ span, spans, api: [method, target, route], ordinary });
+    requests.push({ span, spans, kind, api: [method, target, route], ordinary });
   }
   return requests;
 }

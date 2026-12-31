@@ -268,6 +268,30 @@ compare its canonical JSON exactly.
 Built-in millisecond measurements round non-negative values to three decimal places, ties upward.
 Numeric JSON equality follows JSON number semantics; `8000` and `8000.0` are equivalent.
 
+## HTTP response interaction
+
+An HTTP analysis node keeps kind `http`, its operation name and its span references.
+A response Content-Type supplies the normalized media type in `facts.content_type`
+(lowercase, without parameters). A single JSON document gives `interaction=unary`.
+Event streams (`text/event-stream`), NDJSON (`application/x-ndjson`), JSON sequences
+(`application/json-seq`) and streaming JSON (`application/stream+json`) give `interaction=server_streaming`. Leave unsupported or
+missing facts absent. Duration, method and chunked transfer alone establish no mode.
+Request preferences can suppress latency warnings when the response is unknown.
+They cannot establish a successful stream or override a JSON response.
+
+Display rows and measured calls use `sse` for event streams, `stream` for other
+confirmed streams and `http` otherwise. A paired request uses the caller interval
+once, with the server response as fallback evidence. The observed duration may
+overlap with other calls and need not include the whole response body. Never infer
+time to first event from span duration. Integrations may supply explicit elapsed times
+from request start as `http.response.time_to_headers_ms` and
+`http.response.time_to_first_event_ms`. These optional Harness inputs map to
+`time_to_headers_ms` and `time_to_first_event_ms` in node facts. Zero is valid.
+Keep streams out of ordinary HTTP groups,
+including when a model call would normally hide its HTTP children.
+
+See `conformance/trace/cases/http-interactions.json` for shared examples.
+
 ## Ordinary HTTP diagnostics
 
 The built-in `http_slow_request` and `http_serial_same_api` detectors operate on physical
@@ -284,7 +308,7 @@ not a proven root cause.
   take precedence when a paired server observation exists.
 - Sequence wall-clock, request total and gaps use the caller's timestamps throughout.
   Server clock offsets cannot alter caller ordering or create artificial gaps.
-- Explicit SSE headers, request bodies with `stream=true`, recognized model-call ancestry
+- Confirmed streams, unresolved streaming hints, recognized model-call ancestry
   and model endpoints (`/chat/completions`, `/embeddings`, `/rerank`) exclude a request.
   An enclosing business request remains eligible. Missing streaming metadata is not
   evidence that a request is non-streaming; the warning requires contextual review.

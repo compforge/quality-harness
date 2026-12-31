@@ -1,5 +1,6 @@
 /** Project HTTP sequence findings into Group operations; never reinterpret raw spans. */
 import { formatMs } from "../kinds/base";
+import { callKind } from "../kinds/http";
 import type { Finding, Node } from "../model/node";
 import type { NodeTree } from "../model/node-tree";
 import type { ChildOp } from "./facet";
@@ -72,7 +73,7 @@ export function groupHttpServices(ops: ChildOp[]): ChildOp[] {
   for (const op of ops) {
     const nodes = op.type === "expand" || op.type === "fold" ? [op.node]
       : op.type === "group" && op.children === undefined ? op.nodes : [];
-    const eligible = nodes.length > 0 && nodes.every((node) => node.kind === "http" && node.service === nodes[0]!.service);
+    const eligible = nodes.length > 0 && nodes.every((node) => callKind(node) === "http" && node.service === nodes[0]!.service);
     if (!eligible) { flush(); output.push(op); continue; }
     if (members.length && members[0]!.service !== nodes[0]!.service) flush();
     pending.push(op);

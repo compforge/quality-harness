@@ -62,6 +62,7 @@ function micros(ns: unknown): number {
 // Select at the source so saved snapshots never contain raw headers, query strings or prompts.
 const diagnosticKeys = [
   "server.address", "rpc.service", "rpc.method", "http.request.method", "http.response.status_code",
+  "http.response.time_to_headers_ms", "http.response.time_to_first_event_ms",
   "error.type", "gen_ai.agent.id", "gen_ai.agent.name", "gen_ai.operation.name", "gen_ai.provider.name",
   "gen_ai.request.model", "gen_ai.tool.name",
 ];
@@ -75,6 +76,17 @@ function project(row: Log): APMPlusSpan {
   for (const key of diagnosticKeys) {
     const value = attrs[key];
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") metadata[key] = value;
+  }
+  // Only route templates and the media type cross the snapshot boundary.
+  for (const key of ["url.template", "http.route"]) {
+    const route = attrs[key];
+    if (typeof route === "string" && route.startsWith("/")) metadata[key] = route.split(/[?#]/, 1)[0]!;
+  }
+  const content = attrs["http.response.header.content-type"] ?? attrs["http.response.header.content_type"];
+  const value = Array.isArray(content) && content.length === 1 ? content[0] : content;
+  if (typeof value === "string") {
+    const media = value.split(";", 1)[0]!.trim().toLowerCase();
+    if (/^[a-z0-9!#$%&'*+.^_|~-]+\/[a-z0-9!#$%&'*+.^_|~-]+$/.test(media)) metadata["http.response.header.content-type"] = media;
   }
   const parent = row.parent_span_id;
   if (parent != null && typeof parent !== "string") invalid("Invalid TLS parent span ID");
