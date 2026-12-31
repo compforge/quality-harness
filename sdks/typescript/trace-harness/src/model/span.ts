@@ -65,5 +65,5 @@ export function spanErrorText(span: NormSpan | undefined): string {
   if (!span) return "";
   const first = span.error_events[0];
   if (first) return `${first.type}: ${first.message}`.replace(/^: |: $/g, "");
-  return String(span.attrs["otel.status_description"] ?? "");
+  return String(span.attr("otel.status_description", "error.type") ?? "");
 }

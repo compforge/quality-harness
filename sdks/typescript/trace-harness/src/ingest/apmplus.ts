@@ -1,7 +1,12 @@
 import type { APMPlusSpan } from "@compforge/harness-toolbox/tracedb";
 import { NormSpan } from "../model/span";
 
-/** HTTP Status is a response code. Other components report 0/1 success/failure. */
+// APMPlus can report a 0/1 result even on HTTP spans. Only a real response code belongs in HTTP facts.
+function responseCode(value: unknown): number | undefined {
+  if (typeof value === "string" && /^[1-5]\d{2}$/.test(value)) return Number(value);
+  return typeof value === "number" && Number.isInteger(value) && value >= 100 && value <= 599 ? value : undefined;
+}
+
 export function normalizeAPMPlusSpan(span: APMPlusSpan): NormSpan {
   const start = span.StartTimeMicrosecond === undefined ? span.StartTimeMillisecond : span.StartTimeMicrosecond / 1000;
   if (!span.SpanId || start === undefined || !Number.isFinite(start) ||
@@ -10,11 +15,13 @@ export function normalizeAPMPlusSpan(span: APMPlusSpan): NormSpan {
   }
   const http = [span.ServiceType, span.CallServiceType].some(type => type?.toLowerCase() === "http");
   const status = span.Status;
-  const failed = span.error || (http ? status !== undefined && status >= 400 : status === 1);
+  const code = responseCode(span.Attributes?.["http.response.status_code"]) ?? (http ? responseCode(status) : undefined);
+  const failed = span.error || status === 1 || (code !== undefined && code >= 400);
   const attrs = Object.fromEntries(Object.entries({
+    ...span.Attributes,
     "span.kind": span.SpanType,
     "apmplus.status": status,
-    "http.response.status_code": http ? status : undefined,
+    "http.response.status_code": code,
     "apmplus.gen_ai.span_kind": span.GenAISpanKind,
     "gen_ai.usage.input_tokens": span.InputTokens,
     "gen_ai.usage.output_tokens": span.OutputTokens,

@@ -9,7 +9,8 @@ const window = { start: 2, end: 5, tags: { "test.id": "demo" }, limit: 100 };
 const span = { trace_id: "trace", span_id: "s", parent_span_id: "0000000000000000",
   start_time: "2000123000", duration: "74000", service: "demo", operation_name: "model",
   status: "1", attributes: JSON.stringify({ "test.id": "demo", "gen_ai.usage.input_tokens": "23",
-    "gen_ai.usage.output_tokens": 4, "gen_ai.input.messages": "private" }), events: "private" };
+    "gen_ai.usage.output_tokens": 4, "gen_ai.input.messages": "private", "http.request.header.authorization": "private",
+    "http.response.status_code": "409", "rpc.method": "Submit", "gen_ai.agent.name": "example", "error.type": "conflict" }), events: "private" };
 const last = { ResultStatus: "complete", ListOver: true, Logs: [span] };
 
 function sdk(search: TLSSearchClient["SearchLogs"], timeoutMs = 5000) {
@@ -33,6 +34,9 @@ test("TLS scopes trace retrieval to the topic, time hint and exact ID", async ()
   expect(snapshot.spans).toHaveLength(1);
   expect(snapshot.spans[0]).toMatchObject({ SpanId: "s", ServiceName: "demo", OperationName: "model",
     StartTimeMicrosecond: 1700000000000001, DurationMicroseconds: 74, InputTokens: 23, OutputTokens: 4, error: true });
+  expect(snapshot.spans[0]).toMatchObject({ Attributes: {
+    "http.response.status_code": "409", "rpc.method": "Submit", "gen_ai.agent.name": "example", "error.type": "conflict",
+  } });
   expect(JSON.stringify(snapshot)).not.toContain("private");
 });
 
